@@ -1513,13 +1513,13 @@ def dex_hint(st, n):
     """못 잡은 포켓몬을 얻는 길 — 잡았으면 ''."""
     if n in st['caught']:
         return ''
-    if DEX[n][5]:
-        return L('전설 — 하이퍼볼·마스터볼' if DEX[n][5] == 1 else '환상 — 하이퍼볼·마스터볼',
-                 'legendary — Ultra/Master' if DEX[n][5] == 1 else 'mythical — Ultra/Master')
-    if not wild_ok(n):
+    if not wild_ok(n):  # 전설보다 먼저 — 솔가레오처럼 진화로만 얻는 전설을 야생에서 잡는 것처럼 적었다(2026-12-01 사용자)
         pre = DEX[n][3]
         pn = name(pre) if pre in st['seen'] else '???'
         return L(f'진화 — {pn}에서', f'evolve from {pn}')
+    if DEX[n][5]:
+        return L('전설 — 하이퍼볼·마스터볼' if DEX[n][5] == 1 else '환상 — 하이퍼볼·마스터볼',
+                 'legendary — Ultra/Master' if DEX[n][5] == 1 else 'mythical — Ultra/Master')
     if evo_wild(n):
         pre = DEX[n][3]
         pn = name(pre) if pre in st['seen'] else '???'
@@ -1538,8 +1538,8 @@ def dex_ids(st, g, query=''):
 def dex_summary(st, g):
     """'야생에서 남은 것 N · 진화로만 M · 전설·환상 K' — 풀숲 후보 이름은 뺐다(못 본 종은 ??? 라 오류처럼 보였다, 2026-11-11 사용자)."""
     left = [n for n in dex_ids(st, g) if n not in st['caught']]
-    leg = sum(1 for n in left if DEX[n][5])
-    evo = sum(1 for n in left if not DEX[n][5] and not wild_ok(n))
+    leg = sum(1 for n in left if DEX[n][5] and wild_ok(n))
+    evo = sum(1 for n in left if not wild_ok(n))  # 진화로만 얻는 전설(솔가레오 등)도 여기
     return L(f'야생에서 남은 것 {len(left) - leg - evo} · 진화로만 {evo} · 전설·환상 {leg}',
              f'Wild left {len(left) - leg - evo} · evolve-only {evo} · legendary {leg}')
 
@@ -4717,6 +4717,11 @@ def selftest():
     sm = dex_summary(dh, 1)
     nums = [int(x) for x in re.findall(r'\d+', sm)]
     assert sum(nums) == len(left1), (sm, len(left1))
+    # 진화로만 얻는 전설(솔가레오·우라오스)은 '진화로만'에 — 야생의 전설(네크로즈마)과 나눠 센다
+    el = dict(dh, seen=[790], caught=[n for n in DEX if n not in (791, 792, 800)])
+    assert [int(x) for x in re.findall(r'\d+', dex_summary(el, 7))] == [0, 2, 1]
+    assert dex_hint(el, 791) == L(f'진화 — {name(790)}에서', f'evolve from {name(790)}') and L('전설', 'legendary') in dex_hint(el, 800)
+    assert L('진화', 'evolve') in dex_hint(dict(dh, caught=[]), 892)
     # 전체 도감(2026-11-26): 0 쪽은 열린 세대 전부 · 찾기는 번호나 본 종의 이름 — 못 본 종(뮤츠)은 이름으로 안 나온다
     dh['seen'] += [200]  # 2세대 무우마 — 1세대만 열렸으면 전체 쪽에도 없다(잠긴 세대는 안 보인다)
     assert opened_gen(dh) == 1 and dex_ids(dh, 0) == dex_ids(dh, 1) == [n for n in DEX if gen(n) == 1] and dex_ids(dh, 0, name(200)) == []
