@@ -1728,8 +1728,9 @@ def battle_info(st, n):
     weak = [tn(t) + ('(×4)' if f[t] >= 4 else '') for t in sorted(f, key=lambda t: -f[t]) if f[t] > 1]
     resist = [tn(t) for t in f if 0 < f[t] < 1]
     immune = [tn(t) for t in f if f[t] == 0]
-    return [head, L('약점 ', 'Weak ') + ('·'.join(weak) or L('없음', 'none')),
-            L('반감 ', 'Resist ') + ('·'.join(resist) or L('없음', 'none')) + (L(' · 무효 ', ' · Immune ') + '·'.join(immune) if immune else '')]
+    # 항목 이름과 목록은 붙는 빈칸(\xa0)으로 — 접을 때 '무효'와 '독'이 다른 줄로 갈라지지 않게(fold 는 '·' 뒤에서 접는다)
+    return [head, L('약점\xa0', 'Weak\xa0') + ('·'.join(weak) or L('없음', 'none')),
+            L('반감\xa0', 'Resist\xa0') + ('·'.join(resist) or L('없음', 'none')) + (L(' · 무효\xa0', ' · Immune\xa0') + '·'.join(immune) if immune else '')]
 
 
 BATTLE_DATA = []  # battle.json 을 한 번만 읽어 둔다
@@ -1753,33 +1754,35 @@ def draw_info(scr, st, n, h, w, gold):
     d, sh = INFO.get(str(n)), has_shiny(st, n)
     caught = n in (st['forms'] if form else st.get('specials', []) if spec else st['caught'])
     unseen = n not in (st['forms_seen'] if form else st.get('specials', []) if spec else st['seen'])  # 못 봤으면 실루엣(2026-11-11 사용자)
+    # 길면 접는다(2026-12-02 사용자 — 합체 모습 이름·약점 목록 끝이 잘렸고, 못 본 특수 모습은 안내 위에 모습 설명을 덮어써
+    # '…의 거다이맥스 모습면 드러난다'처럼 앞 글 꼬리가 남았다). 줄마다 접힌 만큼 아래로 내린다.
+    title = ('???' if unseen else ('✨' if sh else '') + name(n))
+    tag = (L('리전폼', 'Regional form') if form else L('특수 모습', 'Special form') if spec else L(f'{gen(n)}세대', f'Gen {gen(n)}')) \
+        + (L(' · 아직 못 봄', ' · not seen yet') if unseen else (L(' · 만듦', ' · made') if spec else L(' · 잡음', ' · caught')) if caught else L(' · 봄', ' · seen'))
     x = put(scr, 1, 1, f'No.{sp(n):04d}  ', curses.A_BOLD)
-    x = put(scr, 1, x, '???' if unseen else ('✨' if sh else '') + name(n), curses.A_DIM if unseen else gold if sh else curses.A_BOLD)
-    put(scr, 1, x + 2, (L('리전폼', 'Regional form') if form else L('특수 모습', 'Special form') if spec else L(f'{gen(n)}세대', f'Gen {gen(n)}'))
-        + (L(' · 아직 못 봄', ' · not seen yet') if unseen else (L(' · 만듦', ' · made') if spec else L(' · 잡음', ' · caught')) if caught else L(' · 봄', ' · seen')),
-        curses.A_DIM)
+    x = put(scr, 1, x, fit(title, w - 1 - x), curses.A_DIM if unseen else gold if sh else curses.A_BOLD)
+    y = 2
+    if x + 2 + memo_w(tag) <= w - 1:
+        put(scr, 1, x + 2, tag, curses.A_DIM)
+    else:  # 이름이 길면 꼬리표는 다음 줄로
+        y = para(scr, y, tag, w, curses.A_DIM)
     if unseen:
         d, sh = None, False
         hint = dex_hint(st, n) if n in DEX else L('리전폼 — 그 종의 세대가 지나면 이전 세대 탐색에서', 'regional form — older-generation explores, once its generation is behind you') if form else \
             L(f'{name(sp(n))}의 특수 모습 — 만들면 드러난다', f'special form of {name(sp(n))} — make it to reveal it') if spec else ''
-        put(scr, 2, 1, fit(hint or L('만나면 이름과 모습이 드러난다.', 'Meet it to reveal it.'), w - 2), curses.A_DIM)
-    y = 3
-    if (form or spec) and not d:
-        put(scr, 2, 1, form_note(n), curses.A_DIM)
+        y = para(scr, y, hint or L('만나면 이름과 모습이 드러난다.', 'Meet it to reveal it.'), w, curses.A_DIM)
+    elif (form or spec) and not d:
+        y = para(scr, y, form_note(n), w, curses.A_DIM)
     if d:
-        put(scr, 2, 1, L(f'{d[0]} · ' if d[0] else '', f'{d[1]} · ' if d[1] else '') + L(f'{"/".join(d[2])} 타입', f'{"/".join(d[3])} type'))
+        y = para(scr, y, L(f'{d[0]} · ' if d[0] else '', f'{d[1]} · ' if d[1] else '') + L(f'{"/".join(d[2])} 타입', f'{"/".join(d[3])} type'), w)
         if caught:
-            put(scr, 3, 1, L(f'키 {d[4] / 10:g}m · 몸무게 {d[5] / 10:g}kg', f'Height {d[4] / 10:g} m · Weight {d[5] / 10:g} kg'))
-            fy = 5
+            y = para(scr, y, L(f'키 {d[4] / 10:g}m · 몸무게 {d[5] / 10:g}kg', f'Height {d[4] / 10:g} m · Weight {d[5] / 10:g} kg'), w)
             for i, line in enumerate(battle_info(st, n)):  # 종족값 · 약점 · 반감/무효 — 팀을 꾸릴 때 보라고
-                put(scr, 4 + i, 1, line, curses.A_DIM if i else 0)
-                fy = 6 + i
+                y = para(scr, y, line, w, curses.A_DIM if i else 0)
             text = L(d[6], d[7]) or (form_note(n) + '.' if form or spec else '')
-            for i, (_, a, b) in enumerate(memo.wrap([text], w - 3)[:max(1, h - 9 - fy)]):
-                put(scr, fy + i, 1, text[a:b].strip())
-                y = fy + 1 + i
+            y = para(scr, y + 1, text, w) if text and y + 1 < h - 8 else y  # 그림 자리를 남기고, 모자라면 설명은 줄인다
         else:
-            put(scr, 3, 1, L('잡으면 키·몸무게·도감 설명을 볼 수 있다.', 'Catch it to see its size and Pokédex entry.'), curses.A_DIM)
+            y = para(scr, y, L('잡으면 키·몸무게·도감 설명을 볼 수 있다.', 'Catch it to see its size and Pokédex entry.'), w, curses.A_DIM)
     room, gray = h - 3 - (y + 1), 2 if unseen else False
     # 이로치를 잡았으면 보통·이로치 그림을 나란히(2026-11-09 사용자 — 전엔 이로치만 보여 보통 색을 볼 수 없었다)
     # 리전폼·합체·특수 모습은 'form:번호' — 숫자 그대로 넘기면 10000 위라 이로치 그림(히트로토무 10008 → 이로치 어니부기)이 나왔다(2026-11-12)
@@ -2576,13 +2579,18 @@ def fight(st, t, d, g, i, rng=random, today=None):
 
 
 def fold(text, width):
-    """text 를 width 칸에 맞춰 빈칸에서 접은 줄들('·' 는 앞 낱말에 붙여) — 폭보다 긴 낱말은 그 줄에서 잘린다."""
+    """text 를 width 칸에 맞춰 빈칸에서 접은 줄들('·' 는 앞 낱말에 붙여). 폭보다 긴 낱말은 '·'·'/' 뒤에서도 접는다 — 약점 목록
+    '불꽃·비행·얼음·…'처럼 빈칸 없이 이어진 줄이 통째로 잘렸다(2026-12-02 사용자). 그래도 긴 조각만 그 줄에서 잘린다."""
+    cw = lambda x: sum(map(memo.cw, x))  # noqa: E731
     out, line = [], ''
     for word in text.replace(' · ', '\xa0· ').split(' '):
-        if line and sum(map(memo.cw, line + ' ' + word)) > width:
-            out, line = out + [line], word
-        else:
-            line = f'{line} {word}' if line else word
+        parts = [x for x in re.split(r'(?<=[·/])', word) if x] if cw(word) > width else [word]
+        for k, part in enumerate(parts):
+            sep = '' if k else ' '
+            if line and cw(line + sep + part) > width:
+                out, line = out + [line], part
+            else:
+                line = line + sep + part if line else part
     return [x.replace('\xa0', ' ') for x in out + ([line] if line else [])]
 
 
@@ -4826,7 +4834,7 @@ def selftest():
     bi['box'] = [{'id': 74, 'xp': 0, 'bxp': 500}]
     lines = battle_info(bi, 74)
     assert lines[0].endswith(f'(300){L(" · 가방 Lv", " · bag Lv")}{15 + 500 // _battle.XP_PER_LEVEL}') and L('물(×4)', 'Water(×4)') in lines[1]
-    assert L('무효 전기', 'Immune Electric') in lines[2] and L('불꽃', 'Fire') in lines[2]
+    assert L('무효\xa0전기', 'Immune\xa0Electric') in lines[2] and L('불꽃', 'Fire') in lines[2]  # 이름과 목록은 붙는 빈칸
     BATTLE_DATA.clear()
     # 추천 줄의 공격: 물(1)은 꼬마돌에 ×4 · 물(1)에 ×0.5 — 타입마다 최소~최대, 노말(4)은 고스트(5)에 무효라 발버둥
     ad = {'types': {1: [11], 4: [1], 5: [8], 74: [6, 5]}, 'eff': {'11,6': 2.0, '11,5': 2.0, '11,11': 0.5, '1,8': 0.0},
@@ -5164,6 +5172,8 @@ def selftest():
         SPECIALS.clear()
         SPECIALS.update(real_sp)
     # 줄 접기: 폭 안에서 빈칸·쉼표 뒤에서 접고, '·' 는 앞 낱말에 붙인다(한글은 2칸)
+    assert fold('약점 불꽃·비행·얼음·바위', 12) == ['약점 불꽃·', '비행·얼음·', '바위']  # 빈칸 없는 긴 목록도 '·' 뒤에서
+    assert all(sum(map(memo.cw, x)) <= 30 for x in fold('반감 물·풀·전기·얼음·격투·독·땅·비행·에스퍼·벌레·바위·고스트 · 무효 노말', 30))
     assert fold('가나다 · 라마 · 바사', 12) == ['가나다 ·', '라마 · 바사'] and fold('a, b, c', 3) == ['a,', 'b,', 'c'] and fold('a, b, c', 4) == ['a,', 'b, c']
     assert all(sum(map(memo.cw, x)) <= 20 for x in fold('내 팀 메가니움 Lv39, 블레이범 Lv39, 장크로다일 Lv39, 토게틱 Lv27', 20))
     # 팀 칸은 남은 줄에 맞춘다 — 22줄 패널(아래 글 5줄)이면 칸 5줄·그림 3줄, 크면 그림 10줄까지(폭이 먼저 막는다), 좁으면 글만
