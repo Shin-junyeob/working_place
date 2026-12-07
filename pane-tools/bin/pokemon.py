@@ -132,7 +132,7 @@ TOWER_BP = (10, 5)  # 배틀 타워 10연승마다 BP 5 — [교환]에서 모�
 # 배틀 타워(챔피언 뒤): 팀 앞 TOWER_SIZE 마리로 지기 전까지 연승. 시작할 때만 탐색 TOWER_COST 번. 상대는 7연승마다 한 단계 —
 # 레벨 TOWER_LV0 + 단계 × TOWER_LV_STEP(상한 없이 — 다 키운 팀도 언젠가 진다), 개체값 6 + 단계(15까지). 7번째·49번째는 강한 상대.
 TOWER_SIZE, TOWER_COST, TOWER_LV0, TOWER_LV_STEP = 3, 2, 45, 6  # 2026-11-04 측정: 기대 연승 다 키운 팀 58 · Lv79 사용자 팀 44 · Lv60 팀 27
-TOWER_PRIZES = [(7, [('egg', 1), ('cap', 2)]), (21, [('egg', 1)]), (49, [('egg', 1), ('gcap', 2)])]  # n 연승마다 — 알 종류는 EGG_TIER_W[n](2026-12-07 사용자 — 전엔 볼) · 은색 7개 ≈ 금색 1개, 개체값 6칸이라 둘씩
+TOWER_PRIZES = [(7, [('egg', 1), ('cap', 2)]), (21, [('egg', 1), ('gcap', 1)]), (49, [('egg', 1), ('candy', 1)])]  # n 연승마다 — 21 금색 병뚜껑 1 · 49 이상한사탕 1(2026-12-07 사용자, 49 의 금색 2개는 뺌) — 알 종류는 EGG_TIER_W[n](2026-12-07 사용자 — 전엔 볼) · 은색 7개 ≈ 금색 1개, 개체값 6칸이라 둘씩
 RESEARCH_CATCH, RESEARCH_WIN, RESEARCH_PRIZE = 5, 3, ('super', 2)  # 연구: 잡기 5(전설·환상 1) · 진화 1(진화형이 있으면) · 배틀 승리 3
 IV_FLOOR = 10  # 알·전설·환상은 개체값이 최소 이만큼(포켓몬고처럼)
 # 이전 세대 탐색에서 전설·환상 한 종이 나올 몫 — 후보 수와 상관없이 같게(2026-11-09 사용자). 처음엔 가중치(다른 종의 10배)라
@@ -1342,6 +1342,20 @@ def item_name(key):
 
 def give_item(st, key, k=1):
     st.setdefault('items', {})[key] = st['items'].get(key, 0) + k
+
+
+def tower_prize(st, streak, rng=random):
+    """배틀 타워 streak 연승의 상(TOWER_PRIZES) — 알은 그 연승의 가중치로(EGG_TIER_W, 결과 줄은 가방의 알 수 차이로 보인다),
+    이상한사탕은 가방 아이템이 아니라 st['candy'] 에(주간 과제와 같은 자리), 나머지는 아이템."""
+    for every, prize in TOWER_PRIZES:
+        if streak % every == 0:
+            for key, k in prize:
+                if key == 'egg':
+                    give_egg(st, every, rng)
+                elif key == 'candy':
+                    st['candy'] = st.get('candy', 0) + k
+                else:
+                    give_item(st, key, k)
 
 
 def give_stones(st, n, kinds=None):
@@ -2556,13 +2570,7 @@ def fight(st, t, d, g, i, rng=random, today=None):
                 st['bp'] = st.get('bp', 0) + TOWER_BP[1]
             if f'tower{tw["streak"]}' in RIBBONS:
                 give_ribbon(st, [k for k, _, _ in team], f'tower{tw["streak"]}')
-            for every, prize in TOWER_PRIZES:
-                if tw['streak'] % every == 0:
-                    for key, k in prize:
-                        if key == 'egg':  # 종류는 이 연승의 가중치로(EGG_TIER_W) — 결과 줄은 가방의 알 수 차이로 보인다
-                            give_egg(st, every, rng)
-                        else:
-                            give_item(st, key, k)
+            tower_prize(st, tw['streak'], rng)
         else:
             tw.update(run=False, streak=0, seed=rng.randrange(1 << 30))  # 다음 도전의 상대 순서 — 준비 화면에 바로 보인다
     elif won and i == 'R':  # 레이드 — 레이드볼 RAID_BALLS 개로 잡을 기회(다른 야생과 만나는 중이면 그게 끝난 뒤)
@@ -3402,8 +3410,8 @@ def main(scr):
                     y = para(scr, y, f'{name(n)}  {attack_note(BATTLE, n, foes)}', w, x=7)
             cost = LEAGUE_COST if i == 'L' else raid_cost(st, i) if i == 'R' or i in FORM_RAIDS else (0 if tw['run'] else TOWER_COST) if i == 'T' else GYM_COST
             if i == 'T':
-                y = para(scr, y, L(f'지기 전까지 이어서 — 7연승마다 알·은색 병뚜껑 2 · 21연승마다 알 · 49연승마다 알·금색 병뚜껑 2(길게 이을수록 먼 km 알). 시작할 때만 탐색 {TOWER_COST}회',
-                                   f'Keep going until you lose — every 7: an egg + 2 Bottle Caps · every 21: an egg · every 49: an egg + 2 Gold Bottle Caps (longer streaks, longer eggs). {TOWER_COST} explores to start'), w, curses.A_DIM)
+                y = para(scr, y, L(f'지기 전까지 이어서 — 7연승마다 알·은색 병뚜껑 2 · 21연승마다 알·금색 병뚜껑 1 · 49연승마다 알·이상한사탕 1(길게 이을수록 먼 km 알). 시작할 때만 탐색 {TOWER_COST}회',
+                                   f'Keep going until you lose — every 7: an egg + 2 Bottle Caps · every 21: an egg + a Gold Bottle Cap · every 49: an egg + a Rare Candy (longer streaks, longer eggs). {TOWER_COST} explores to start'), w, curses.A_DIM)
             if i == 'R':
                 y = para(scr, y, L(f'이기면 레이드볼 {RAID_BALLS}개로 잡을 기회 — 가진 볼은 못 쓴다', f'Win for {RAID_BALLS} Raid Balls to catch it — your own balls don\'t work'), w, curses.A_DIM)
             y = para(scr, y + 1, msg, w)
@@ -5229,6 +5237,11 @@ def selftest():
         tower_state(tb)['streak'] = 19
         fight(tb, 99 * ENCOUNTER_EVERY, gt, 0, 'T', random.Random(1))
         assert tb['bp'] == 2 * TOWER_BP[1]  # 20연승
+        tp = new_state()  # 타워 상 — 21 금색 1 · 49 이상한사탕 1(금색 없음) · 147 은 둘 다
+        tower_prize(tp, 21); tower_prize(tp, 49)
+        assert tp['items'].get('gcap') == 1 and tp['candy'] == 1 and 'candy' not in tp['items'] and tp['items'].get('cap', 0) == 2 * 2
+        tower_prize(tp, 147)
+        assert tp['items']['gcap'] == 2 and tp['candy'] == 2
         # 환생은 특수 모습까지 다 채워야(2026-11-12)
         rb = {**new_state(), 'caught': list(DEX), 'league': {str(g): 'x' for g in range(1, GENS + 1)}, 'tower': {'best': REBIRTH_TOWER, 'streak': 0, 'run': False}}
         rb['forms'] = list(FORMS)
