@@ -2518,7 +2518,7 @@ def gym_gens(st):
 
 def fight(st, t, d, g, i, rng=random, today=None):
     """체육관 도전 — 탐색 GYM_COST 회를 쓰고 자동 배틀. 팀원 모두 배틀 경험치를 받고, 처음 이기면 그 관의 배지
-    와 하이퍼볼 1개(마스터볼은 한 세대 8관을 모두 이겼을 때 지방 정복 훈장과 함께 — check_badges).
+    와 이상한사탕 1개(마스터볼은 한 세대 8관을 모두 이겼을 때 지방 정복 훈장과 함께 — check_badges).
     (이겼나, 기록, 처음 이겼나) · 도전할 수 없으면 (None, 이유, False). 결과는 기록을 보여 주기 전에 바로 적용한다."""
     raid = i == 'R' or i in FORM_RAIDS
     team = team_of(st)[:TOWER_SIZE] if i == 'T' else team_of(st, None if raid else g)  # 레이드·타워는 모든 세대
@@ -3402,8 +3402,8 @@ def main(scr):
                     y = para(scr, y, f'{name(n)}  {attack_note(BATTLE, n, foes)}', w, x=7)
             cost = LEAGUE_COST if i == 'L' else raid_cost(st, i) if i == 'R' or i in FORM_RAIDS else (0 if tw['run'] else TOWER_COST) if i == 'T' else GYM_COST
             if i == 'T':
-                y = para(scr, y, L(f'지기 전까지 이어서 — 7연승마다 슈퍼볼 3·은색 병뚜껑 2 · 21연승마다 하이퍼볼 2 · 49연승마다 마스터볼·금색 병뚜껑 2. 시작할 때만 탐색 {TOWER_COST}회',
-                                   f'Keep going until you lose — every 7: 3 Great + 2 Bottle Caps · every 21: 2 Ultra · every 49: Master + 2 Gold Bottle Caps. {TOWER_COST} explores to start'), w, curses.A_DIM)
+                y = para(scr, y, L(f'지기 전까지 이어서 — 7연승마다 알·은색 병뚜껑 2 · 21연승마다 알 · 49연승마다 알·금색 병뚜껑 2(길게 이을수록 먼 km 알). 시작할 때만 탐색 {TOWER_COST}회',
+                                   f'Keep going until you lose — every 7: an egg + 2 Bottle Caps · every 21: an egg · every 49: an egg + 2 Gold Bottle Caps (longer streaks, longer eggs). {TOWER_COST} explores to start'), w, curses.A_DIM)
             if i == 'R':
                 y = para(scr, y, L(f'이기면 레이드볼 {RAID_BALLS}개로 잡을 기회 — 가진 볼은 못 쓴다', f'Win for {RAID_BALLS} Raid Balls to catch it — your own balls don\'t work'), w, curses.A_DIM)
             y = para(scr, y + 1, msg, w)
