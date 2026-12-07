@@ -20,12 +20,14 @@
   팀원 바꾸기·순서 맞바꾸기(상성이 같으면 앞 순서가 먼저 나간다). 배틀 규칙(발버둥·교체)은 _battle.py 머리말.
 - 볼 네 가지: 몬스터볼 · 슈퍼볼(1.5배) · 하이퍼볼(2배) · 마스터볼(반드시 잡힘). 전설·환상은 하이퍼볼·마스터볼로만
   잡힌다(다른 볼은 쓰지 않고 알려만 준다). 마스터볼은 세대마다 두 개 — 8관 지방 정복과 사천왕·챔피언 첫 승리.
-  체육관은 처음 이길 때마다 하이퍼볼 1개. [교환] → [몬스터볼]에서 볼을 위 단계로 바꾼다(TRADES — 몬스터볼 5 → 슈퍼볼,
+  체육관은 처음 이길 때마다 이상한사탕 1개(2026-12-07 사용자 — 전엔 하이퍼볼). [교환] → [몬스터볼]에서 볼을 위 단계로 바꾼다(TRADES — 몬스터볼 5 → 슈퍼볼,
   슈퍼볼 20 → 하이퍼볼, 하이퍼볼 5 → 마스터볼).
 - 일한 보상 — 그날 push·PR 병합·배포가 든 completed 가 하나라도 있으면 탐색 +WORK_EXPLORES(하루 한 번, 기록은 feed.py 가 읽는
   ~/.claude/jobs 의 timeline), 주말이면 +WEEKEND_EXPLORES. 그런 날이 STREAK_DAYS 일 연속이면 탐색 +STREAK_BONUS 더 — 쉰 주말은
   연속을 끊지 않고, 일한 주말은 하루로 센다.
-- 알: 야생 포켓몬을 잡을 때 EGG_CATCH 확률로 하나(최대 EGG_MAX), 지방 정복 때 하나. 알마다 받은 때(base)부터 따로 자라고, 메인 화면에 한 줄씩(egg_lines). 종류(egg_km, 2·5·7·10·12km)에 따라 덤을 더 준다(EGG_KM_BONUS · EGG_KM_SHINY).
+- 알(2026-12-07 사용자): 잡을 때 EGG_CATCH 확률로 · 지방 정복 · 배틀 타워 상으로 하나씩 가방에 쌓인다(st['egg_bag'], 개수 제한 없음 — 종류 2·5·7·10·12km 는 EGG_TIER_W 가중치).
+  가방에서 알 → 품을 포켓몬(egg_choices — 도감에서 본 1단계 종 중 알 종류가 같은 것, 전설·환상 빼고)을 골라 품는다(incubate, 동시에 EGG_MAX 개). 품은 알은 받은 때(base)부터
+  따로 자라 고른 종이 태어나고, 메인 화면에 한 줄씩(egg_lines). 덤 볼은 없다. 12km 알은 이로치 ×2(EGG_KM_SHINY).
 - 주간 과제: 주마다(월요일) WEEKLY 에서 하나 — 이루면 WEEKLY_PRIZE. 일일 과제: 날마다 DAILY 에서 하나 — 이루면 탐색 +DAILY_PRIZE(daily · bump 가 함께 센다).
 - 리전폼(알로라·가라르·히스이·팔데아 모습, FORMS): 이전 세대 탐색(OLD_GEN_RATE)에 그 종의 세대가 지난 폼이 함께 나온다.
   잡으면 가방에 폼 번호(FORMS 의 키, 10000 위)로 들어가 진화·레벨·배틀을 한다 — 종족값·타입은 그 모습 것(battle.json),
@@ -51,7 +53,7 @@
   [레이드] 한 줄 안에 전설·메가진화·거다이맥스·다른 모습(gym_right 'R'). 모습 'M'·'X'·'A'(FORM_RAIDS, 목록 화면 view 'raids') — 기본 종을 잡았고 세대가 열린 모습과(raid_forms) 그 모습으로 싸운다
   (거다이맥스는 종족값이 기본과 같아 ×GMAX_BOOST). 이기면 그 모습 RP(레이드 포인트) RAID_WIN_PTS · 지면 RAID_LOSE_PTS(st['rpts'], 모습마다 따로) — 교환 값은 RP, BP 는 모자란 만큼만.
 - 배틀 타워(챔피언 뒤, 체육관 목록의 'T' 줄): 팀 앞 TOWER_SIZE 마리, 시작할 때만 탐색 TOWER_COST 번, 지기 전까지 연승
-  (tower_state · tower_opp — 상대는 7연승마다 레벨 +TOWER_LV_STEP·개체값 +1, 상한 없음). TOWER_PRIZES 마다 볼과 병뚜껑, TOWER_BP 마다 BP(st['bp']).
+  (tower_state · tower_opp — 상대는 7연승마다 레벨 +TOWER_LV_STEP·개체값 +1, 상한 없음). TOWER_PRIZES 마다 알과 병뚜껑, TOWER_BP 마다 BP(st['bp']).
   상대 순서(seed)는 지난 도전이 끝날 때 뽑아 둔다 — 준비 화면·추천·승률의 상대가 곧 새 도전의 첫 상대(2026-11-25).
   병뚜껑(cap 은색 · gcap 금색)은 가방에서 쓰는 특훈 — 고른 개체값(여섯 중) 하나 +1 / 15로(change_options 의 ('iv', k) · ('ivmax', k)).
 - 메타몽(DITTO): 야생에선 다른 일반 포켓몬으로 변신해 나오고(disguises · wild['disguise'] · shown), 잡아야 정체가 드러난다.
@@ -62,7 +64,7 @@
   Enter 면 그 자리 고르기 slotpick — 이름 찾기·Tab 정렬, set_slot) · 오른쪽 네모 버튼(side_buttons — 탐색·도감·가방·교환·훈장·체육관·닫기).
   풀숲 만남은 따로(view 'wild'): 가운데 포켓몬(big_art — Sixel 은 SIXEL_SCALE 배로 그려져 그만큼 당긴다) 위에 고른 볼의 포획 확률
   (catch_chance — throw 와 같은 식), 오른쪽 볼 고르기(ball_choices · default_ball — 마스터볼은 저절로 안 고른다), 아래 [던지기]·[도망].
-  가방은 아이템 목록(bag_items) → Enter → 쓸 포켓몬(item_targets) → 두 번 눌러 쓴다.
+  가방은 아이템 목록(bag_items) → Enter → 쓸 포켓몬(item_targets — 알이면 품을 종 egg_choices) → 두 번 눌러 쓴다.
 - 조작은 방향키·Enter·q: 메인·만남은 위치대로 움직이고(move_geo — ↑↓ 같은 열, ←→ 옆 열), 목록 화면은 ↑↓ 로 줄, ←→ 로 아래 버튼.
   도감은 전체(열린 세대 통합, F 찾기)에서 시작해 ←→ 가 세대, 도감 상세는 ←→ 가 앞뒤 포켓몬. 교환은 Tab 정렬(SORTS, PC 설정에 저장).
   화면은 패널 폭에 맞춘다 — 긴 줄은 para/fold 로 접고, 80칸 미만이면 버튼 여백을 줄인다. 마우스 클릭도 된다.
@@ -130,7 +132,7 @@ TOWER_BP = (10, 5)  # 배틀 타워 10연승마다 BP 5 — [교환]에서 모�
 # 배틀 타워(챔피언 뒤): 팀 앞 TOWER_SIZE 마리로 지기 전까지 연승. 시작할 때만 탐색 TOWER_COST 번. 상대는 7연승마다 한 단계 —
 # 레벨 TOWER_LV0 + 단계 × TOWER_LV_STEP(상한 없이 — 다 키운 팀도 언젠가 진다), 개체값 6 + 단계(15까지). 7번째·49번째는 강한 상대.
 TOWER_SIZE, TOWER_COST, TOWER_LV0, TOWER_LV_STEP = 3, 2, 45, 6  # 2026-11-04 측정: 기대 연승 다 키운 팀 58 · Lv79 사용자 팀 44 · Lv60 팀 27
-TOWER_PRIZES = [(7, [('super', 3), ('cap', 2)]), (21, [('hyper', 2)]), (49, [('master', 1), ('gcap', 2)])]  # n 연승마다 — 은색 7개 ≈ 금색 1개, 개체값 6칸이라 둘씩
+TOWER_PRIZES = [(7, [('egg', 1), ('cap', 2)]), (21, [('egg', 1)]), (49, [('egg', 1), ('gcap', 2)])]  # n 연승마다 — 알 종류는 EGG_TIER_W[n](2026-12-07 사용자 — 전엔 볼) · 은색 7개 ≈ 금색 1개, 개체값 6칸이라 둘씩
 RESEARCH_CATCH, RESEARCH_WIN, RESEARCH_PRIZE = 5, 3, ('super', 2)  # 연구: 잡기 5(전설·환상 1) · 진화 1(진화형이 있으면) · 배틀 승리 3
 IV_FLOOR = 10  # 알·전설·환상은 개체값이 최소 이만큼(포켓몬고처럼)
 # 이전 세대 탐색에서 전설·환상 한 종이 나올 몫 — 후보 수와 상관없이 같게(2026-11-09 사용자). 처음엔 가중치(다른 종의 10배)라
@@ -139,7 +141,7 @@ IV_FLOOR = 10  # 알·전설·환상은 개체값이 최소 이만큼(포켓몬�
 OLD_LEGEND_EACH = 0.0088
 OLD_LEGEND_CAP = 0.6  # 전설·환상 전체 몫 상한 — 전설이 많아져도 섞기 탐색의 대부분을 차지하지 않게
 OLD_GEN_RATE = 0.2  # 탐색 5번 중 1번은 이전 세대 전체에서 — 다 채운 세대도 이로치를 노릴 수 있게(현재 8 : 이전 2)
-EGG_CATCH, EGG_MAX, EGG_STEP = 0.1, 3, 5000  # 잡을 때 알을 함께 얻을 확률 · 가질 수 있는 알 · 부화 걸음 하나당 토큰
+EGG_CATCH, EGG_MAX, EGG_STEP = 0.1, 3, 5000  # 잡을 때 알을 함께 얻을 확률 · 동시에 품는 알(가방의 알은 제한 없음) · 부화 걸음 하나당 토큰
 # 주간 과제 (종류, 목표, 한국어, 영어) — 주 번호로 하나를 고른다. 이번 주에 쌓인 횟수로 센다
 WEEKLY = [('catch', 8, '포켓몬 {n}마리 잡기', 'Catch {n} Pokémon'), ('explore', 15, '풀숲 {n}번 탐색', 'Explore {n} times'),
           ('gym', 5, '체육관·사천왕 {n}번 이기기', 'Win {n} gym/league battles'), ('evolve', 2, '{n}번 진화시키기', 'Evolve {n} times'),
@@ -150,9 +152,7 @@ DAILY = [('catch', 3, '포켓몬 {n}마리 잡기', 'Catch {n} Pokémon'), ('exp
 DAILY_PRIZE = 1
 WEEKLY_PRIZE = [('candy', 1), ('extra', 5)]  # 이상한사탕 1개(동료 즉시 진화) · 탐색 +5 — 볼은 배틀 타워로 넉넉해 뺐다(2026-11-23 사용자)
 EGG_SHINY = 1 / 64
-# 알에서 포켓몬과 함께 나오는 덤 — (볼 종류, 개수, 확률%) (2026-10-21 정함)
-EGG_BONUS = [('balls', 1, 60), ('balls', 2, 20), ('balls', 3, 10), ('super', 1, 7), ('hyper', 1, 3)]
-EGG_KM_BONUS = {7: [('super', 1)], 10: [('hyper', 1)], 12: [('hyper', 2)]}  # 오래 걸리는 알일수록 덤을 더(EGG_BONUS 에 더해)
+EGG_TIER_W = {'wild': (15, 60, 12, 10, 3), 7: (30, 50, 15, 5, 0), 21: (10, 35, 30, 20, 5), 49: (0, 15, 25, 35, 25)}  # 알 종류(EGG_KM 2·5·7·10·12km) 가중치 — 야생·지방 정복 / 타워 n연승(2026-12-07 사용자)
 EGG_KM_SHINY = {12: 2}  # 12km 알은 이로치 확률 ×2
 DONE_SHOW, NEWS_SHOW, STALE = 120, 300, 12 * 3600  # 완료 반응 · 보상 소식 보이는 시간 · 이보다 오래된 needs 는 무시(초)
 
@@ -611,10 +611,9 @@ def check_badges(st, today=None):
             tell(st, 'charm', b[3:])
         if b.startswith('champ'):  # 사천왕·챔피언을 처음 이기면 마스터볼 — 세대의 마지막 콘텐츠 둘이 마스터볼 하나씩
             st['master'] += 1
-        if b.startswith('conquer'):  # 지방 정복 — 마스터볼 1개와 알(관마다는 하이퍼볼 1개 — fight)
+        if b.startswith('conquer'):  # 지방 정복 — 마스터볼 1개와 알(가방엔 제한이 없어 늘 받는다 · 관마다는 이상한사탕 1개 — fight)
             st['master'] += 1
-            if not give_egg(st):
-                st['balls'] += 30  # 알이 가득 차 있으면 볼로
+            give_egg(st)
     return new
 
 
@@ -973,7 +972,7 @@ def _caught(st, t, w, rng):
     st['wild'] = None
     st['balls'] += 1  # 포획 보상 — 중복이 안 나오니 볼은 여기서 쌓인다
     if rng.random() < EGG_CATCH:
-        give_egg(st, t)  # 알이 가득 차 있으면 못 받는다
+        give_egg(st)  # 종류는 모듈 random 으로 — 시험의 가짜 rng 는 random() 뿐이다
     bump(st, 'catch')
     if opened_gen(st) > g0:  # 챔피언을 이긴 세대의 마지막 야생 종 — 다음 세대가 열린다
         tell(st, 'opengen', str(opened_gen(st)))
@@ -1080,13 +1079,11 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
         if n['kind'] == 'charm':
             return L(f'빛나는 부적 {ROMAN[int(n["arg"])]}을 얻었다! ({n["arg"]}세대 이로치 2배)',
                      f'Got Shiny Charm {ROMAN[int(n["arg"])]}! (Gen {n["arg"]} shinies x2)'), False
-        if n['kind'] == 'hatch':  # arg: '번호[*]' 또는 '번호[*]|볼종류:개수[,볼종류:개수…]'(덤 — 알 종류에 따라 여럿)
-            mon, _, extra = n['arg'].partition('|')
+        if n['kind'] == 'hatch':  # arg: '번호[*]' — 2026-12-07 전 소식의 '|덤 볼' 은 읽지 않는다(덤 볼을 없앴다)
+            mon = n['arg'].split('|')[0]
             hn, sh = int(mon.rstrip('*')), mon.endswith('*')
-            names = [ball_name(*x.split(':')) for x in extra.split(',')] if extra else []
-            ko, en = ' + '.join(a for a, _ in names), ' + '.join(b for _, b in names)
-            return L(f'알이 부화했다! {"✨이로치 " if sh else ""}{name(hn)}(이)가 태어났다!' + (f' 덤으로 {ko}!' if extra else ''),
-                     f'An egg hatched! {"✨shiny " if sh else ""}{name(hn)} was born!' + (f' Plus {en}!' if extra else '')), False
+            return L(f'알이 부화했다! {"✨이로치 " if sh else ""}{name(hn)}(이)가 태어났다!',
+                     f'An egg hatched! {"✨shiny " if sh else ""}{name(hn)} was born!'), False
         if n['kind'] == 'genwait':  # 챔피언은 이겼는데 그 세대 야생 종이 남았다
             g, k = n['arg'].split('|')
             return L(f'{g}세대 야생 포켓몬 {k}종(전설·환상 포함)을 마저 잡으면 {int(g) + 1}세대가 열린다!',
@@ -1114,8 +1111,9 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
         if n['kind'] == 'raid':
             return L(f'레이드 승리! 레이드볼 {RAID_BALLS}개로 {name(int(n["arg"]))}(을)를 잡자!',
                      f'Raid won! Catch {name(int(n["arg"]))} with {RAID_BALLS} Raid Balls!'), False
-        if n['kind'] == 'egg':
-            return L(f'{pn}(이)가 알을 안고 왔다!', f'{pn} brought an egg!'), False
+        if n['kind'] == 'egg':  # arg: 알 종류 km(2026-12-07 전 소식은 빈칸)
+            km = n['arg']
+            return L(f'{pn}(이)가 {km + "km " if km else ""}알을 안고 왔다!', f'{pn} brought {f"a {km} km" if km else "an"} egg!'), False
         if n['kind'] == 'badge' and n['arg'].startswith('conquer'):
             return L(f'{n["arg"][7:]}세대 지방 정복! {pn}(이)가 마스터볼과 알을 받아 왔다!',
                      f'Gen {n["arg"][7:]} gyms cleared! {pn} brought a Master Ball and an egg!'), False
@@ -1125,8 +1123,8 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
         if n['kind'] == 'league':
             return L(f'{n["arg"]}세대 챔피언이 됐다! {pn}(이)가 마스터볼을 받아 왔다!', f'Gen {n["arg"]} champion! {pn} brought a Master Ball!'), False
         if n['kind'] == 'gym':
-            return L(f'{pn}(이)가 [{badge_name(n["arg"])}]를 자랑한다! (하이퍼볼 +1)',
-                     f'{pn} shows off the [{badge_name(n["arg"])}]! (Ultra Ball +1)'), False
+            return L(f'{pn}(이)가 [{badge_name(n["arg"])}]를 자랑한다! (이상한사탕 +1)',
+                     f'{pn} shows off the [{badge_name(n["arg"])}]! (Rare Candy +1)'), False
     if any(t - e['base'] >= 0.9 * e['need'] for e in st.get('eggs', [])):
         return L('알이 흔들린다! 곧 태어날 것 같다.', 'The egg is wobbling! It will hatch soon.'), False
     for at, nm, state, detail in events:
@@ -1140,31 +1138,44 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
     return None
 
 
-def egg_pool(st):
-    """알에서 나올 수 있는 종과 가중치 — 열린 세대의 1단계(진화 전 없음), 전설·환상 빼고.
-    베이비 ×3 · 스타팅 ×2, 가방에 있는 종은 야생처럼 ×BOXED_WEIGHT."""
-    top, inbag = opened_gen(st), boxed(st)
-    return [(n, (3 if DEX[n][7:8] == [1] else 2 if n in STARTERS else 1) * (BOXED_WEIGHT if n in inbag else 1)) for n in DEX
-            if gen(n) <= top and not DEX[n][3] and not DEX[n][5]]
+def egg_steps(n):
+    """그 종의 부화 걸음(hatch_counter) — 데이터에 없으면 20."""
+    return DEX[n][8] if len(DEX[n]) > 8 else 20
 
 
-def _pick_egg(st, rng):
-    pool = egg_pool(st)
-    return rng.choices([n for n, _ in pool], weights=[k for _, k in pool])[0] if pool else None
+def give_egg(st, kind='wild', rng=random):
+    """알 하나를 가방에(st['egg_bag'] — 개수 제한 없음, 2026-12-07 사용자). 종류(km)는 EGG_TIER_W[kind] 가중치로. 준 km."""
+    km = rng.choices(_pokedata.EGG_KM, weights=EGG_TIER_W[kind])[0]
+    bag = st.setdefault('egg_bag', {})
+    bag[str(km)] = bag.get(str(km), 0) + 1
+    tell(st, 'egg', str(km))
+    return km
 
 
-def give_egg(st, t=None, rng=random):
-    """알 하나 — 종은 지금 정해 두고(부화할 때까지 ???) 그 종의 부화 걸음만큼 토큰을 쓰면 부화한다. 가득 차면 못 받는다."""
-    n = _pick_egg(st, rng)
-    if n is None or len(st.setdefault('eggs', [])) >= EGG_MAX:
-        return False
-    st['eggs'].append({'id': n, 'base': total_tokens() if t is None else t, 'need': (DEX[n][8] if len(DEX[n]) > 8 else 20) * EGG_STEP})
-    tell(st, 'egg')
+def egg_choices(st, km, query=''):
+    """km 알로 품을 수 있는 종 — 도감에서 본 종 중 1단계·전설/환상 아님·열린 세대이고 그 종의 알 종류가 km 인 것만
+    (낮은 종류는 못 고른다, 2026-12-07 사용자). 안 잡은 종 먼저, 번호순. query 는 이름 또는 번호(F 찾기)."""
+    top, got, q = opened_gen(st), set(st['caught']), query.lower()
+    return sorted((n for n in set(st['seen']) if n in DEX and gen(n) <= top and not DEX[n][3] and not DEX[n][5]
+                   and km_of(egg_steps(n)) == km and (q in name(n).lower() or q in str(n))), key=lambda n: (n in got, n))
+
+
+def incubate(st, km, n, t=None):
+    """가방의 km 알 하나를 n 으로 품는다 — 됐으면 None, 아니면 못 품는 까닭."""
+    if len(st.setdefault('eggs', [])) >= EGG_MAX:
+        return L(f'부화 칸이 다 찼다 ({EGG_MAX}/{EGG_MAX})', f'All {EGG_MAX} incubators are busy')
+    if st.get('egg_bag', {}).get(str(km), 0) < 1:
+        return L(f'{km}km 알이 없다', f'No {km} km egg in the bag')
+    if n not in egg_choices(st, km):
+        return L(f'{km}km 알로는 품을 수 없는 포켓몬이다', f"Can't incubate that from a {km} km egg")
+    st['egg_bag'][str(km)] -= 1
+    st['eggs'].append({'id': n, 'base': total_tokens() if t is None else t, 'need': egg_steps(n) * EGG_STEP, 'km': km})
+    return None
     return True
 
 
 def hatch(st, t, rng=random):
-    """다 자란 알을 부화한다 — 이로치와 개체값(최소 IV_FLOOR)은 이때 정한다. [(번호, 이로치)]."""
+    """다 자란 알을 부화한다 — 품을 때 고른 종이 태어난다. 이로치와 개체값(최소 IV_FLOOR)은 이때 정한다. [(번호, 이로치)]."""
     out = []
     for e in [e for e in st.get('eggs', []) if t - e['base'] >= e['need']]:
         st['eggs'].remove(e)
@@ -1176,11 +1187,7 @@ def hatch(st, t, rng=random):
             _mark(st, key, n)
         if st['partner'] is None:
             set_partner(st, t, len(st['box']) - 1)
-        kind, k, _ = rng.choices(EGG_BONUS, weights=[w for _, _, w in EGG_BONUS])[0]  # 덤 볼 하나는 늘 붙는다
-        extra = [(kind, k)] + EGG_KM_BONUS.get(km, [])
-        for kind, k in extra:
-            st[kind] += k
-        tell(st, 'hatch', f'{n}{"*" if shiny else ""}|' + ','.join(f'{kind}:{k}' for kind, k in extra))
+        tell(st, 'hatch', f'{n}{"*" if shiny else ""}')  # 덤 볼은 없앴다(2026-12-07 사용자)
         bump(st, 'hatch')
         out.append((n, shiny))
     return out
@@ -1197,10 +1204,14 @@ def ball_name(kind, k):
     return f'{ko} {k}개', f'{k} {en}{"s" if int(k) > 1 else ""}'
 
 
-def egg_km(e):
-    """알 종류(포켓몬고처럼 거리) — 부화 걸음(need / EGG_STEP)으로: ~10 → 2km · 15~20 → 5km · 25 → 7km · 30~40 → 10km · 50~ → 12km."""
-    steps = e['need'] // EGG_STEP
+def km_of(steps):
+    """부화 걸음 → 알 종류(포켓몬고처럼 거리): ~10 → 2km · 15~20 → 5km · 25 → 7km · 30~40 → 10km · 50~ → 12km."""
     return 2 if steps <= 10 else 5 if steps <= 20 else 7 if steps <= 25 else 10 if steps <= 40 else 12
+
+
+def egg_km(e):
+    """품은 알의 종류 — 품을 때 적은 km, 옛 알(2026-12-07 전, km 없음)은 부화 걸음(need / EGG_STEP)으로."""
+    return e.get('km') or km_of(e['need'] // EGG_STEP)
 
 
 def egg_lines(st, t):
@@ -1209,7 +1220,8 @@ def egg_lines(st, t):
     out = []
     for e in sorted(st.get('eggs', []), key=lambda e: e['need'] - (t - e['base'])):
         left = max(0, e['need'] - (t - e['base']))
-        out.append((L(f'{egg_km(e)}km 알 · 부화까지 {fmt_tok(left)}', f'{egg_km(e)} km egg · hatches in {fmt_tok(left)}'),
+        who = f' · {name(e["id"])}' if 'km' in e else ''  # 직접 고른 알만 이름을 — 옛 알은 부화할 때까지 모른다
+        out.append((L(f'{egg_km(e)}km 알{who} · 부화까지 {fmt_tok(left)}', f'{egg_km(e)} km egg{who} · hatches in {fmt_tok(left)}'),
                     min(1.0, (t - e['base']) / e['need']), egg_km(e)))
     return out
 
@@ -1270,9 +1282,10 @@ FUSE_ITEMS = {646: ('유전자쐐기', 'DNA Splicers'), 800: ('네크로플러�
 
 
 def bag_items(st):
-    """가방 화면 — [(키, 개수)]. 가진 것만: 이상한사탕 · 병뚜껑 · 특수 모습 아이템(stone:<모습>) · 옛 범용 다이수프."""
+    """가방 화면 — [(키, 개수)]. 가진 것만: 이상한사탕 · 알(egg:<km>, 종류 순) · 병뚜껑 · 특수 모습 아이템(stone:<모습>) · 옛 범용 다이수프."""
     items = st.get('items', {})
     out = ([('candy', st['candy'])] if st.get('candy') else []) + \
+        [(f'egg:{km}', c) for km in _pokedata.EGG_KM if (c := st.get('egg_bag', {}).get(str(km), 0)) > 0] + \
         [(k, items[k]) for k in ('gcap', 'cap') if items.get(k)] + \
         sorted(((k, c) for k, c in items.items() if c > 0 and k.startswith('stone:')), key=lambda kc: int(kc[0].split(':')[1])) + \
         ([('soup', items['soup'])] if items.get('soup') else [])
@@ -1307,6 +1320,8 @@ def item_name(key):
         return L('은색 병뚜껑', 'Bottle Cap') if key == 'cap' else L('금색 병뚜껑', 'Gold Bottle Cap')
     if key == 'candy':
         return L('이상한사탕', 'Rare Candy')
+    if key.startswith('egg:'):  # 가방의 알 — 종류별(2026-12-07)
+        return L(f'알({key[4:]}km)', f'{key[4:]} km egg')
     if key.startswith('fuse:'):  # 2026-11-12 전 저장의 합체 도구(load 가 stone:<합체 모습> 으로 옮긴다)
         return L(*FUSE_ITEMS[int(key[5:])])
     p = int(key.split(':')[1])
@@ -2545,10 +2560,10 @@ def fight(st, t, d, g, i, rng=random, today=None):
             for every, prize in TOWER_PRIZES:
                 if tw['streak'] % every == 0:
                     for key, k in prize:
-                        if key in ('cap', 'gcap'):
-                            give_item(st, key, k)
+                        if key == 'egg':  # 종류는 이 연승의 가중치로(EGG_TIER_W) — 결과 줄은 가방의 알 수 차이로 보인다
+                            give_egg(st, every, rng)
                         else:
-                            st[key] += k
+                            give_item(st, key, k)
         else:
             tw.update(run=False, streak=0, seed=rng.randrange(1 << 30))  # 다음 도전의 상대 순서 — 준비 화면에 바로 보인다
     elif won and i == 'R':  # 레이드 — 레이드볼 RAID_BALLS 개로 잡을 기회(다른 야생과 만나는 중이면 그게 끝난 뒤)
@@ -2572,7 +2587,7 @@ def fight(st, t, d, g, i, rng=random, today=None):
         first = True
     elif won and i != 'L' and f'gym:{g}-{i}' not in st.setdefault('gym', {}):
         st['gym'][f'gym:{g}-{i}'] = day
-        st['hyper'] += 1  # 관을 처음 이길 때마다 하이퍼볼 — 세대당 8개(2026-10-21 다시 넣음, 포획률을 70%로 낮추며)
+        st['candy'] = st.get('candy', 0) + 1  # 관을 처음 이길 때마다 이상한사탕(2026-12-07 사용자 — 전엔 하이퍼볼)
         tell(st, 'gym', f'gym:{g}-{i}')
         first = True
     return won, ev, first
@@ -3037,6 +3052,25 @@ def main(scr):
             if not rows:
                 para(scr, 2, L('아이템이 없다 — 연구 완료·레이드·배틀 타워·주간 과제에서 얻는다.', 'No items yet — research, raids, the Battle Tower and weekly tasks give them.'), w, curses.A_DIM)
             button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')  # 쓰기는 Enter·클릭(2026-11-05 사용자 — U 버튼 없음)
+        elif view == 'use' and ukey.startswith('egg:'):  # 가방 → 알 → 품을 종(egg_choices — F 이름·번호 찾기, 두 번 눌러 품기, 2026-12-07 사용자)
+            rows = egg_choices(st, int(ukey[4:]), query)
+            put(scr, 1, 1, msg or item_name(ukey) + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
+                                                    L(f' — 무엇을 품을까 · F 찾기{f" ({query})" if query else ""} · Enter', f' — hatch what? · F find{f" ({query})" if query else ""} · Enter')),
+                curses.A_BOLD if searching else curses.A_DIM)
+            body = h - 4
+            sel = max(0, min(sel, len(rows) - 1))
+            top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
+            for k, n in enumerate(rows[top:top + body]):
+                text = f'  #{n:<4} {name(n)}' + (L('  · 잡음', '  · caught') if n in st['caught'] else '')
+                btns.append((2 + k, 1, w - 1, ('userow', top + k)))
+                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, curses.A_REVERSE if top + k == sel else 0)
+            note = (L(f'부화 칸이 다 찼다 ({EGG_MAX}/{EGG_MAX})', f'All {EGG_MAX} incubators are busy') if len(st.get('eggs', [])) >= EGG_MAX else
+                    L('찾는 포켓몬이 없다', 'No match') if not rows and query else
+                    L('이 단계에서 본 포켓몬이 없다', 'No seen species for this egg yet') if not rows else
+                    L(f'품으면 부화까지 {fmt_tok(egg_steps(rows[sel]) * EGG_STEP)}', f'Hatches after {fmt_tok(egg_steps(rows[sel]) * EGG_STEP)}'))
+            put(scr, h - 2 if rows else 2, 1, fit(note, w - 2), curses.A_DIM)  # 못 품는 까닭(칸이 다 참·고를 종 없음)이 먼저
+            x = button(h - 1, 1, L('품기', 'incubate'), 'use_sel')
+            button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'use':  # 가방 → 아이템 → 쓸 포켓몬(F 이름 찾기 — 자리 고르기와 같게, 2026-11-06 사용자)
             rows = item_targets(st, ukey, query)
             put(scr, 1, 1, msg or item_name(ukey) + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
@@ -3420,8 +3454,9 @@ def main(scr):
                     ' · Lv↑ ' + ', '.join(f'{name(n)} {a}→{b}' for n, a, b in ups[:2])
                     + (L(f' 외 {len(ups) - 2}', f' +{len(ups) - 2}') if len(ups) > 2 else '') if ups else '')
                 tower = battle_now.get('tower')
-                prize = [L(*ball_name(key, k)) if key in ('super', 'hyper', 'master') else L(f'{item_name(key)} {k}개', f'{k} {item_name(key)}')
-                         for every, pz in TOWER_PRIZES for key, k in pz if tower and tower[0] and tower[0] % every == 0]
+                prize = [item_name(f'egg:{km}') for km in battle_now.get('eggs', [])] + \
+                    [L(f'{item_name(key)} {k}개', f'{k} {item_name(key)}') for every, pz in TOWER_PRIZES for key, k in pz
+                     if key != 'egg' and tower and tower[0] and tower[0] % every == 0]
                 fp = battle_now.get('pts')
                 bpg = L(f' BP +{TOWER_BP[1]} ·', f' BP +{TOWER_BP[1]} ·') if tower and tower[0] and tower[0] % TOWER_BP[0] == 0 else ''
                 res = (L('승리! ', 'You won! ') if battle_now['won'] else L('패배… ', 'Defeat… ')) + \
@@ -3429,7 +3464,8 @@ def main(scr):
                     (L(f'승리! {tower[0]}연승!', f'Won! {tower[0]} in a row!') + bpg + (L(' 보상: ', ' Prize: ') + ', '.join(prize) + ' ·' if prize else '') + gain
                        if battle_now['won'] else L(f'패배… 연승 끝 (최고 {tower[1]}연승)', f'Defeat… streak over (best {tower[1]})') + gain) if tower else \
                     (L('승리! ', 'You won! ') + (L(f'[{badge_name(battle_now["key"])}]을 받았다!' if battle_now['key'].startswith('champ') else f'[{badge_name(battle_now["key"])}]를 받았다!',
-                                                  f'Got the [{badge_name(battle_now["key"])}]!') if battle_now['first'] else '') + gain) \
+                                                  f'Got the [{badge_name(battle_now["key"])}]!') + ('' if battle_now['key'].startswith('champ') else L(' 이상한사탕 +1!', ' Rare Candy +1!'))
+                                                if battle_now['first'] else '') + gain) \
                     if battle_now['won'] else L('패배…', 'Defeat…') + gain
                 talk = [(line, True) for line in fold(res, max(10, w - 4))[:2]]  # 길면 두 줄로(Lv↑ 이름이 잘렸다)
             frame(scr, mb, 0, 4, w)
@@ -3968,6 +4004,21 @@ def main(scr):
                 view, ukey, sel, top, msg, confirm, query, searching = 'use', rows[act[1]][0], 0, 0, '', None, '', False
                 focus = 'use_sel'  # 가방의 [돌아가기] 강조가 넘어와 Enter 가 나갈 것처럼 보였다(2026-11-06 사용자) — Enter 는 늘 쓰기
             act = None
+        if isinstance(act, tuple) and act[0] == 'userow' and view == 'use' and ukey.startswith('egg:'):
+            km, rows = int(ukey[4:]), egg_choices(st, int(ukey[4:]), query)
+            if 0 <= act[1] < len(rows):
+                n = rows[act[1]]
+                if confirm != ('use', ukey, n) and len(st.get('eggs', [])) < EGG_MAX:  # 되돌릴 수 없으니 한 번 더
+                    confirm = ('use', ukey, n)
+                    msg = L(f'{km}km 알로 {name(n)}(을)를 품을까 — 한 번 더 누르면 품는다', f'Incubate {name(n)} from a {km} km egg? Press again')
+                else:
+                    confirm, why = None, incubate(st, km, n, t)
+                    msg = why or L(f'{name(n)}의 알을 품기 시작했다!', f'Started incubating {name(n)}!')
+                    if not why:
+                        save(st)
+                        view, top, rec = 'bag', 0, None
+                        sel = max(0, min(bag_sel, len(bag_items(st)) - 1))  # 가방에서 고르던 줄로
+            act = None
         if isinstance(act, tuple) and act[0] == 'userow' and view == 'use':
             rows = item_targets(st, ukey, query)
             if 0 <= act[1] < len(rows):
@@ -4066,6 +4117,7 @@ def main(scr):
         if act == 'fight' and view == 'gym':
             team = team_of(st)
             pts0 = st.get('rpts', {}).get(str(gsel[0]), 0)
+            bag0 = dict(st.get('egg_bag', {}))  # 타워 상의 알 종류는 무작위 — 결과 줄에 받은 것을 그대로
             won, ev, first = fight(st, t, BATTLE, *gsel)
             if won is None:
                 msg = ev
@@ -4079,6 +4131,7 @@ def main(scr):
                 battle_now = {'ev': ev, 'k': 0, 'won': won, 'first': first, 'xp': gain, 'ups': ups,
                               'shiny': {n for k_, n, _ in team if st['box'][k_].get('shiny')},
                               'tower': (tw['streak'], tw['best']) if gsel[1] == 'T' else None,
+                              'eggs': [km for km in _pokedata.EGG_KM for _ in range(st.get('egg_bag', {}).get(str(km), 0) - bag0.get(str(km), 0))],
                               'pts': (st['rpts'][str(gsel[0])] - pts0, st['rpts'][str(gsel[0])]) if gsel[1] in FORM_RAIDS else None,
                               'key': f'champ{gsel[0]}' if gsel[1] == 'L' else f'gym:{gsel[0]}-{gsel[1]}'}
                 view, msg = 'fight', ''
@@ -4149,7 +4202,7 @@ def main(scr):
                 if st['wild']:  # 만남 화면으로 — 볼은 고르고 [던지기] 로 던진다
                     view, ball_pick, focus = 'wild', default_ball(st), 'throw_sel'
             elif act in ('throw', 'super', 'hyper', 'master') and st['wild']:
-                n, eggs0, ditto, dsh = shown(st['wild']), len(st.get('eggs', [])), st['wild'].get('disguise'), st['wild'].get('shiny')
+                n, eggs0, ditto, dsh = shown(st['wild']), sum(st.get('egg_bag', {}).values()), st['wild'].get('disguise'), st['wild'].get('shiny')
                 real = st['wild'].get('form') or st['wild']['id']
                 r = throw(st, t, kind={'throw': 'ball'}.get(act, act))
                 msg = {'caught': L(f'신난다! {name(n)}(을)를 잡았다!', f'Gotcha! {name(n)} was caught!'),
@@ -4165,7 +4218,7 @@ def main(scr):
                 elif r == 'caught' and ditto:
                     msg += L(f' …어라? {name(n)}의 모습이 흐물흐물 녹아내린다… 정체는 {"✨이로치 " if dsh else ""}메타몽이었다!',
                              f' …Huh? {name(n)} is melting away… it was a {"✨shiny " if dsh else ""}Ditto all along!')
-                if r == 'caught' and len(st.get('eggs', [])) > eggs0:
+                if r == 'caught' and sum(st.get('egg_bag', {}).values()) > eggs0:
                     msg += L(' 풀숲에서 알도 하나 주웠다!', ' Found an egg in the grass too!')
                 if not st['wild']:  # 잡았거나 도망갔으면 메인으로
                     view = 'main'
@@ -4305,7 +4358,8 @@ def selftest():
     for k in range(7):
         won, _, _ = fight(tw_, 40 * ENCOUNTER_EVERY, gdt, 0, 'T', random.Random(k))
         assert won
-    assert tw_['used'] == used0 + TOWER_COST and tower_state(tw_)['streak'] == 7 and tw_['super'] == 3  # 7연승 상
+    assert tw_['used'] == used0 + TOWER_COST and tower_state(tw_)['streak'] == 7 and tw_['super'] == 0  # 7연승 상 — 볼 대신 알 하나 + 은색 병뚜껑 2(2026-12-07)
+    assert sum(tw_['egg_bag'].values()) == 1 and tw_['items'].get('cap') == 2
     assert 'tower7' in check_badges(tw_)
     gdt['stats'], gdt['types'] = Stats({6: [5] * 6}, [250] * 6), Stats({6: [1]}, [10])  # 이제 상대가 훨씬 세다
     assert not fight(tw_, 40 * ENCOUNTER_EVERY, gdt, 0, 'T', random.Random(9))[0]
@@ -4333,13 +4387,13 @@ def selftest():
     eg2 = {**new_state(), 'eggs': [{'id': 1, 'base': 0, 'need': 125_000}, {'id': 4, 'base': 50_000, 'need': 75_000}]}
     assert [(round(f, 2), km) for _, f, km in egg_lines(eg2, 100_000)] == [(0.8, 7), (0.67, 5)] and len(egg_lines(eg2, 0)) == 2  # 알마다 따로, 빠른 순
     assert [egg_km({'need': k * EGG_STEP}) for k in (10, 15, 20, 25, 40, 120)] == [2, 5, 5, 7, 10, 12]
-    first_bonus = type('R', (), {'random': lambda s: 0.99, 'choices': lambda s, xs, weights: [xs[0]]})()  # 이로치 아님 · 덤은 몬스터볼 1
-    ek = {**new_state(), 'eggs': [{'id': 798, 'base': 0, 'need': 250_000}, {'id': 123, 'base': 0, 'need': 125_000}]}
+    ek = {**new_state(), 'eggs': [{'id': 798, 'base': 0, 'need': 250_000}, {'id': 123, 'base': 0, 'need': 125_000}]}  # 옛 알(km 없음)도 부화한다
     weekly(ek)['done'] = True  # 이번 주 과제가 마침 '알 부화'면 그 보상까지 섞여 날짜 따라 깨졌다(2026-11-09)
-    assert len(hatch(ek, 300_000, first_bonus)) == 2 and (ek['balls'], ek['super'], ek['hyper']) == (2, 1, 2)  # 12km 하이퍼볼 2 · 7km 슈퍼볼 1 더
-    assert ek['news'][0]['arg'] == '798|balls:1,hyper:2'
-    said = speech(ek, 300_000, now=ek['news'][-1]['at'] + 1, folder=tempfile.mkdtemp())  # 가장 최근 — 7km 알
-    assert ek['news'][-1]['arg'] == '123|balls:1,super:1' and L('몬스터볼 1개 + 슈퍼볼 1개', '1 Poké Ball + 1 Great Ball') in said[0]
+    assert len(hatch(ek, 300_000, type('R', (), {'random': lambda s: 0.99})())) == 2 and (ek['balls'], ek['super'], ek['hyper']) == (0, 0, 0)  # 덤 볼 없음
+    assert ek['news'][0]['arg'] == '798' and ek['news'][-1]['arg'] == '123'
+    ek['news'][-1]['arg'] = '123|balls:1,super:1'  # 2026-12-07 전 소식(덤 볼)도 읽는다
+    said = speech(ek, 300_000, now=ek['news'][-1]['at'] + 1, folder=tempfile.mkdtemp())
+    assert name(123) in said[0] and L('볼', 'Ball') not in said[0]
     assert all(len(_pokedata.egg_px(km)) == 16 for km in _pokedata.EGG_KM) and set(_pokedata.EGG_KM) == {2, 5, 7, 10, 12}
     # 팀 칸: 빈칸이면 채우고, 이미 팀이면 자리 맞바꾸기, None 이면 비우기 · 후보는 이름으로 찾는다
     ts = {**new_state(), 'box': [{'id': n, 'xp': 0, 'iv': [5] * 6} for n in (1, 4, 7, 25)], 'team': [0, 1]}
@@ -4612,28 +4666,41 @@ def selftest():
     assert any(n['kind'] == 'charm' and n['arg'] == '1' for n in bd['news'])
     bd['super_earned'], bd['exchanged'] = 1, 1
     assert set(check_badges(bd)) == {'super1', 'hyper1'}
-    # 알: 풀에는 열린 세대의 1단계(전설·환상 빼고), 베이비 ×3 · 가방에 있는 종 ×BOXED_WEIGHT · 최대 3개 · 다 자라야 부화
+    # 알(2026-12-07 사용자): 가방에 제한 없이 쌓이고(종류는 EGG_TIER_W), 본 종 중 그 종류의 1단계만 골라 동시에 EGG_MAX 개 품는다
     eg = new_state()
     weekly(eg)['done'] = True  # 이번 주 과제가 '알 부화'여도 그 소식·보상이 안 섞이게(날짜 따라 깨졌다)
     eg['caught'] = [n for n in DEX if gen(n) == 1]  # 1세대 완성 → 2세대까지 열림
     eg['box'] = [{'id': 1, 'xp': 0}]
-    pool = dict(egg_pool(eg))
-    assert pool[1] == 2 * BOXED_WEIGHT and 2 not in pool and 144 not in pool and 4 in pool and pool[172] == 3 and pool[4] == 2 and pool[10] == 1
-    assert all(gen(n) <= 2 for n in pool)
-    first = type('R', (), {'choices': lambda s, xs, weights: [172], 'random': lambda s: 0.5})()
-    assert give_egg(eg, 1000, first) and eg['eggs'][0] == {'id': 172, 'base': 1000, 'need': 10 * EGG_STEP}
-    assert give_egg(eg, 1000, first) and give_egg(eg, 1000, first) and not give_egg(eg, 1000, first) and len(eg['eggs']) == EGG_MAX
-    assert hatch(eg, 1000 + 10 * EGG_STEP - 1, first) == []  # 덜 자랐다
-    eg['eggs'] = eg['eggs'][:1]
-    eg['box'].append({'id': 172, 'xp': 0})  # 그새 피츄가 가방에 들어와도 정해 둔 피츄 그대로
-    # 덤은 표의 4번째(슈퍼볼 1개)를 고르는 난수 · 개체값은 바닥값부터(난수 0 → 10)
-    other = type('R', (), {'choices': lambda s, xs, weights: [xs[3] if isinstance(xs[0], tuple) else 175],
-                           'random': lambda s: 0.0})()
-    assert hatch(eg, 1000 + 10 * EGG_STEP, other) == [(172, True)]
-    assert eg['box'][-1] == {'id': 172, 'xp': 0, 'iv': [IV_FLOOR] * 6, 'shiny': True}
-    assert 172 in eg['caught'] and 172 in eg['shiny'] and not eg['eggs'] and eg['news'][-1]['kind'] == 'hatch'
-    assert eg['super'] == 1 and eg['news'][-1]['arg'] == '172*|super:1'  # 포켓몬과 함께 덤 볼 하나
-    assert sum(w for _, _, w in EGG_BONUS) == 100 and ball_name('balls', '2') == ('몬스터볼 2개', '2 Poké Balls')
+    assert all(give_egg(eg) in _pokedata.EGG_KM for _ in range(50)) and sum(eg['egg_bag'].values()) == 50 and not eg['eggs']  # 제한 없음
+    assert eg['news'][-1]['kind'] == 'egg' and eg['news'][-1]['arg'] in eg['egg_bag']
+    EGG_TIER_W['one'] = (0, 0, 0, 0, 1)  # 한 종류만 무게가 있으면 늘 그것
+    assert {give_egg({}, 'one', random.Random(s)) for s in range(20)} == {12}
+    del EGG_TIER_W['one']
+    assert 2 not in {give_egg({}, 49, random.Random(s)) for s in range(300)} and 12 not in {give_egg({}, 7, random.Random(s)) for s in range(300)}
+    assert all(len(w) == len(_pokedata.EGG_KM) and sum(w) == 100 for w in EGG_TIER_W.values())
+    eg['seen'] = [1, 4, 25, 172, 144, 2, 152, 387]  # 이상해씨·파이리 · 피카츄(진화형) · 피츄 · 프리저(전설) · 이상해풀 · 치코리타 · 모부기(4세대, 닫힘)
+    ch5 = egg_choices(eg, 5)
+    assert ch5[0] == 152 and {1, 4} <= set(ch5) and not {25, 2, 144, 387, 172} & set(ch5)  # 안 잡은 종 먼저 · 1단계·열린 세대·전설 빼고
+    assert egg_choices(eg, 2) == [172] and egg_choices(eg, 5, name(4)) == [4] and egg_choices(eg, 5, '152') == [152]  # 종류마다 그 종만 · 이름·번호 찾기
+    eg['egg_bag'] = {'5': 4}
+    assert incubate(eg, 2, 172, 1000) == L('2km 알이 없다', 'No 2 km egg in the bag')  # 빈 가방
+    assert incubate(eg, 5, 387, 1000) and incubate(eg, 5, 25, 1000) and incubate(eg, 5, 172, 1000) and incubate(eg, 5, 144, 1000)  # 닫힌 세대 · 진화형 · 다른 종류 · 전설
+    eg['seen'].remove(152)
+    assert incubate(eg, 5, 152, 1000) and not eg['eggs'] and eg['egg_bag']['5'] == 4  # 못 본 종
+    eg['seen'].append(152)
+    assert incubate(eg, 5, 152, 1000) is None and eg['egg_bag']['5'] == 3
+    assert eg['eggs'][0] == {'id': 152, 'base': 1000, 'need': egg_steps(152) * EGG_STEP, 'km': 5} and name(152) in egg_lines(eg, 1000)[0][0]
+    assert incubate(eg, 5, 1, 1000) is None and incubate(eg, 5, 4, 1000) is None
+    assert incubate(eg, 5, 1, 1000) == L(f'부화 칸이 다 찼다 ({EGG_MAX}/{EGG_MAX})', f'All {EGG_MAX} incubators are busy') and eg['egg_bag']['5'] == 1
+    assert bag_items({**new_state(), 'candy': 1, 'egg_bag': {'12': 1, '5': 2, '2': 0}})[:3] == [('candy', 1), ('egg:5', 2), ('egg:12', 1)]
+    assert item_name('egg:5') == L('알(5km)', '5 km egg')
+    need = egg_steps(152) * EGG_STEP
+    assert hatch(eg, 1000 + need - 1) == []  # 덜 자랐다
+    eg['eggs'], balls0 = eg['eggs'][:1], (eg['balls'], eg['super'], eg['hyper'], eg['master'])
+    assert hatch(eg, 1000 + need, type('R', (), {'random': lambda s: 0.0})()) == [(152, True)]  # 고른 종 그대로 · 이로치 · 개체값 바닥값
+    assert eg['box'][-1] == {'id': 152, 'xp': 0, 'iv': [IV_FLOOR] * 6, 'shiny': True}
+    assert 152 in eg['caught'] and 152 in eg['shiny'] and not eg['eggs'] and eg['news'][-1]['kind'] == 'hatch' and eg['news'][-1]['arg'] == '152*'
+    assert (eg['balls'], eg['super'], eg['hyper'], eg['master']) == balls0 and ball_name('balls', '2') == ('몬스터볼 2개', '2 Poké Balls')  # 덤 볼 없음
     # 일한 보상: 평일 +1 · 일한 토요일(11/7) +2 에 연속 하루 · 쉰 일요일(11/8)은 건너뜀 → 5일째(11/6)·10일째(11/12)에 +5
     sd = tempfile.mkdtemp()
     for j, d in enumerate(('2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07',
@@ -4653,16 +4720,16 @@ def selftest():
     assert [n['arg'] for n in ew['news'] if n['kind'] == 'work'].count(str(WEEKEND_EXPLORES)) == 1  # 소식은 최근 10개만 남는다
     assert [n['arg'] for n in ew['news'] if n['kind'] == 'streak'] == ['5', '10']
     assert streak({'rewarded': ['2026-11-02', '2026-11-03', '2026-11-05']}, '2026-11-05') == 1  # 수요일을 빠지면 처음부터
-    # 알: 잡을 때 EGG_CATCH 확률로(가득 차면 못 받는다)
+    # 알: 잡을 때 EGG_CATCH 확률로(가방엔 제한 없이)
     ca = new_state()
     ca['caught'] = [1]
     ca['wild'] = {'id': 25, 'balls': 3}
-    assert throw(ca, 0, type('R', (), {'random': lambda s: 0.05})()) == 'caught' and len(ca['eggs']) == 1  # 0.05 < 0.1 → 알
+    assert throw(ca, 0, type('R', (), {'random': lambda s: 0.05})()) == 'caught' and sum(ca['egg_bag'].values()) == 1  # 0.05 < 0.1 → 알
     ca['wild'] = {'id': 26 if 26 in DEX else 27, 'balls': 3}
-    assert throw(ca, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught' and len(ca['eggs']) == 2  # 또 알
-    ca['eggs'] = ca['eggs'][:1]
+    assert throw(ca, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught' and sum(ca['egg_bag'].values()) == 2  # 또 알
+    ca['egg_bag'] = {'5': 1}
     ca['wild'] = {'id': 19, 'balls': 3}
-    assert throw(ca, 0, type('R', (), {'random': lambda s: 0.5})()) == 'caught' and len(ca['eggs']) == 1  # 0.5 ≥ 0.1 → 알 없음
+    assert throw(ca, 0, type('R', (), {'random': lambda s: 0.5})()) == 'caught' and sum(ca['egg_bag'].values()) == 1  # 0.5 ≥ 0.1 → 알 없음
     # 주간 과제: 주 번호로 정해지고, 그 종류만 세며, 목표를 채우면 한 번만 상
     wk = new_state()
     wk['weekly'] = {'key': '2026-W43', 'kind': 'catch', 'n': 0, 'done': False}  # 세는 종류로 고정(ship 은 날짜로 센다)
@@ -4705,7 +4772,7 @@ def selftest():
     assert opened_gen(og) == 1 and current_gen(og) == 1
     unlock(og, 2, '2026-10-26')
     assert opened_gen(og) == 2 and current_gen(og) == 1 and all(gen(n) == 2 for n in wild_pool(og))
-    assert gym_gens(og) == range(1, 3) and any(gen(n) == 2 for n, _ in egg_pool(og))
+    assert gym_gens(og) == range(1, 3) and any(gen(n) == 2 for n in egg_choices({**og, 'seen': list(DEX)}, 5))
     og['caught'] += [n for n in DEX if gen(n) == 2 and wild_ok(n)]  # 2세대 야생을 다 잡아도 진화형이 남은 계열은 계속 2세대에서
     assert wild_pool(og) and all(gen(n) == 2 for n in wild_pool(og))
     # 이상한사탕: 진화할 모습이 있으면 경험치와 상관없이 바로 진화, 없으면 쓰지 않는다
@@ -4816,16 +4883,16 @@ def selftest():
     assert fight(gs, 4 * ENCOUNTER_EVERY, gd, 2, 0)[0] is None and gs['used'] == 0  # 꼬부기(1세대)만 있는 팀은 2세대 체육관에 못 나간다
     assert team_of(gs, 2) == [] and team_of(gs, 1)[0][1] == 7 and fighters(gs, team_of(gs, 1))[0][2] == (0,) * 6
     won, ev, first = fight(gs, 4 * ENCOUNTER_EVERY, gd, 1, 0, random.Random(1), today='2026-10-21')
-    assert won and first and gs['gym'] == {'gym:1-0': '2026-10-21'} and gs['hyper'] == 1 and gs['used'] == GYM_COST
+    assert won and first and gs['gym'] == {'gym:1-0': '2026-10-21'} and (gs['hyper'], gs['candy']) == (0, 1) and gs['used'] == GYM_COST  # 첫 승 → 이상한사탕(2026-12-07)
     assert gs['box'][0]['bxp'] == 3000 + GYM_WIN_XP and ev[0][0] == 'send' and fight_line(ev[-1])
     won, ev, first = fight(gs, 4 * ENCOUNTER_EVERY, gd, 1, 0, random.Random(1))
-    assert won and not first and gs['hyper'] == 1  # 다시 이기면 하이퍼볼은 없다(처음 한 번만)
+    assert won and not first and gs['candy'] == 1  # 다시 이기면 이상한사탕은 없다(처음 한 번만)
     assert fight_state(ev, len(ev))['foe'][1] == 0
     gs['gym'].update({f'gym:1-{i}': '2026-10-21' for i in range(8)})
-    eggs = len(gs['eggs'])
-    assert 'conquer1' in check_badges(gs) and len(gs['eggs']) == eggs + 1 and gs['master'] == 1  # 지방 정복 → 마스터볼과 알
+    gs['eggs'], eggs = [{'id': 1, 'base': 0, 'need': 1 << 40}] * EGG_MAX, sum(gs.get('egg_bag', {}).values())  # 부화 칸이 다 차 있어도
+    assert 'conquer1' in check_badges(gs) and sum(gs['egg_bag'].values()) == eggs + 1 and gs['master'] == 1 and gs['balls'] == 0  # 지방 정복 → 마스터볼과 알(늘)
     unlock(gs, 2, '2026-10-21')
-    assert 'champ1' in check_badges(gs) and gs['master'] == 2 and gs['hyper'] == 1  # 챔피언 → 마스터볼(세대당 2개)
+    assert 'champ1' in check_badges(gs) and gs['master'] == 2 and gs['hyper'] == 0  # 챔피언 → 마스터볼(세대당 2개)
     # 도감 상세 배틀 정보: 꼬마돌(바위/땅) — 물·풀 ×4, 전기 무효
     BATTLE_DATA[:] = [{'stats': {74: [40, 80, 100, 30, 30, 20]}, 'types': {74: [6, 5]},
                        'eff': {'11,6': 2.0, '11,5': 2.0, '12,6': 2.0, '12,5': 2.0, '13,5': 0.0, '10,6': 0.5, '1,6': 0.5},
