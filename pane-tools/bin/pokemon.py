@@ -1171,7 +1171,6 @@ def incubate(st, km, n, t=None):
     st['egg_bag'][str(km)] -= 1
     st['eggs'].append({'id': n, 'base': total_tokens() if t is None else t, 'need': egg_steps(n) * EGG_STEP, 'km': km})
     return None
-    return True
 
 
 def hatch(st, t, rng=random):
@@ -4681,6 +4680,7 @@ def selftest():
     eg['seen'] = [1, 4, 25, 172, 144, 2, 152, 387]  # 이상해씨·파이리 · 피카츄(진화형) · 피츄 · 프리저(전설) · 이상해풀 · 치코리타 · 모부기(4세대, 닫힘)
     ch5 = egg_choices(eg, 5)
     assert ch5[0] == 152 and {1, 4} <= set(ch5) and not {25, 2, 144, 387, 172} & set(ch5)  # 안 잡은 종 먼저 · 1단계·열린 세대·전설 빼고
+    assert 144 not in egg_choices(eg, km_of(egg_steps(144)))  # 전설은 제 종류 알로도 안 된다
     assert egg_choices(eg, 2) == [172] and egg_choices(eg, 5, name(4)) == [4] and egg_choices(eg, 5, '152') == [152]  # 종류마다 그 종만 · 이름·번호 찾기
     eg['egg_bag'] = {'5': 4}
     assert incubate(eg, 2, 172, 1000) == L('2km 알이 없다', 'No 2 km egg in the bag')  # 빈 가방
