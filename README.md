@@ -108,7 +108,7 @@ Each gym's first win gives a Rare Candy. Clearing all eight gyms of a generation
 
 **Rebirth** — once every species in the National Pokédex is caught, every regional and special form is in the Pokédex, all nine leagues are beaten and the Battle Tower reaches 100 wins, **[rebirth]** appears there. Pick one Pokémon to bring along (its level, IVs, ribbons and nickname stay; it gets a Rebirth Ribbon and may enter any generation's gyms and leagues) and everything else starts over from Gen 1: the Pokédex and research, the rest of the bag, balls, items and eggs, Shiny Charms, gym badges, leagues and raids, the Battle Tower (from 0, best included), medals and the showcase, form RP and BP. What stays: your unused explores, the work-reward streak, all-time totals and the run history. Every rebirth doubles the shiny rate again (×2, ×4, ×8 … until the base rate reaches 1/8; a generation's Shiny Charm still doubles on top), doubles the alpha rate and hands out a Master Ball and five Ultra Balls. Totals from before this feature start from what the save still shows (caught species, gym badges, explores used).
 
-**Controls** — arrow keys, Enter and `q`, plus Tab in lists. The mouse works too.
+**Controls** — arrow keys, Enter and `q`, plus Tab in lists. The mouse works too. In every list (Pokédex, team picks, bag, gyms, medals, trade) ↑ on the first row goes to the last and ↓ on the last goes back to the first, and the mouse wheel moves three rows at a time (stopping at the ends). The wild encounter's ball choice does not wrap, so ↑ from a Poké Ball never lands on the Master Ball.
 
 | Screen | Keys |
 |---|---|

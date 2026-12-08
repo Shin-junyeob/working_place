@@ -2065,6 +2065,19 @@ def big_art(n, cy, cx, rows, max_cols=None):
     return ('kitty', max(2, cy - rows // 2), max(1, cx - cols // 2), 500000 + _pokedata.img_id(n) % 100000, png[0], cols, rows)
 
 
+WHEEL_STEP = 3  # 휠 한 번에 움직이는 줄
+WHEEL_VIEWS = ('trade', 'change', 'dex', 'badges', 'gyms', 'slotpick', 'bag', 'use', 'raids')  # 휠을 받는 목록 화면
+
+
+def list_step(i, n, key, step=1, page=10):
+    """목록 커서 이동 — ↑↓ 한 칸은 끝에서 반대쪽 끝으로 넘어가고(2026-12-08 사용자), 휠(step>1)·PgUp/PgDn 은 끝에서 멈춘다.
+    n 은 마지막으로 그린 줄 수(0 이면 아직 모름 — 넘기지 않고 그대로 움직인다, 그릴 때 잘린다)."""
+    d = {curses.KEY_UP: -step, curses.KEY_DOWN: step, curses.KEY_PPAGE: -page, curses.KEY_NPAGE: page}.get(key, 0)
+    if n > 0 and step == 1 and key in (curses.KEY_UP, curses.KEY_DOWN):
+        return (i + d) % n
+    return max(0, min(n - 1, i + d)) if n > 0 else i + d
+
+
 def wild_ball_step(st, picked, key):
     """만남 화면 ↑↓ — 던질 볼을 바로 위·아래 것으로(던질 수 있는 것만, 끝에서 멈춤). 포커스는 [던지기]·[도망]에 그대로 —
     전엔 ↑ 로 볼 목록에 올라가 고른 뒤 다시 [던지기]로 내려와야 했다(2026-11-10 사용자)."""
@@ -2783,7 +2796,9 @@ def main(scr):
     curses.curs_set(0)
     scr.keypad(True)
     scr.timeout(2000)
-    curses.mousemask(curses.ALL_MOUSE_EVENTS)
+    # 위치 보고까지 받아야 아래 휠이 읽힌다 — macOS ncurses 6.0 은 아래 휠을 REPORT_MOUSE_POSITION 으로만 넘기고, 이게 없으면
+    # getmouse 가 실패했다(2026-12-08 가상 터미널 실측). 터미널 모드는 그대로 1000(누름만)이라 마우스 이동 신호는 오지 않는다.
+    curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
     curses.mouseinterval(0)
     curses.start_color()
     curses.use_default_colors()
@@ -2799,6 +2814,7 @@ def main(scr):
     ball_pick = None  # 만남 화면에서 고른 볼(던지기 전까지는 고르기만)
     bag_sel, use_sel, cap_n = 0, 0, 1  # 가방·사용 화면에서 들어가기 전에 고르던 줄(돌아오면 그 줄로) · 은색 병뚜껑 쓸 개수
     pslot, query, pick_sort = 0, '', 1  # 팀 칸 고르기: 몇 번째 자리 · 이름 찾기 · 정렬(처음은 레벨순)
+    sel_n, gsub_n = 0, 0  # 마지막으로 그린 목록 줄 수 — ↑↓ 가 끝에서 반대쪽으로 넘어갈 때 쓴다(2026-12-08 사용자)
     reborn_i = None  # 환생 때 데려갈 가방 번호
     mon_i, naming = None, None  # 포켓몬 상세 화면의 가방 번호 · 이름 짓는 중이면 입력 중인 글(아니면 None)
     searching = False  # 이름 찾기 입력 중인가 — F 로 켜고 Enter(검색어 유지)·Esc(지움)로 끈다(2026-11-05 사용자)
@@ -3051,6 +3067,7 @@ def main(scr):
             put(scr, 1, 1, msg or L('가방 — 아이템을 고르고 Enter 로 쓴다', 'Bag — pick an item, Enter to use it'), curses.A_DIM)
             body = h - 4
             sel = max(0, min(sel, len(rows) - 1))
+            sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, (key, c) in enumerate(rows[top:top + body]):
                 text = item_name(key) + (L(f'  {c}개', f'  ×{c}') if c is not None else L('  (도구 — 재료 포켓몬이 사라진다)', '  (tool — uses up the partner Pokémon)'))
@@ -3066,6 +3083,7 @@ def main(scr):
                 curses.A_BOLD if searching else curses.A_DIM)
             body = h - 4
             sel = max(0, min(sel, len(rows) - 1))
+            sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, n in enumerate(rows[top:top + body]):
                 text = f'  #{n:<4} {name(n)}' + (L('  · 잡음', '  · caught') if n in st['caught'] else '')
@@ -3085,6 +3103,7 @@ def main(scr):
                 curses.A_BOLD if searching else curses.A_DIM)
             body = h - 4
             sel = max(0, min(sel, len(rows) - 1))
+            sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, (i, ks, ok, why) in enumerate(rows[top:top + body]):
                 mm = st['box'][i]
@@ -3207,6 +3226,7 @@ def main(scr):
                 curses.A_BOLD if searching else curses.A_DIM)
             body = h - 4
             sel = max(0, min(sel, len(rows) - 1))
+            sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, i in enumerate(rows[top:top + body]):
                 if i is None:
@@ -3243,6 +3263,7 @@ def main(scr):
                 btns.append((2 + k, 1, lw, ('medleft', k)))
             ids = groups[bcat][1] if groups else []
             sel = max(0, min(sel, len(ids) - 1))
+            sel_n = len(ids)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(ids) - body))
             for k, b in enumerate(ids[top:top + body]):  # 받은 것은 날짜, 못 받은 것은 진행 · 📌 는 장식 중
                 cur, got = bcol and top + k == sel, owned(st, b)
@@ -3263,6 +3284,7 @@ def main(scr):
             left = gym_left(st)
             body = h - 4
             sel = max(0, min(sel, len(left) - 1))
+            sel_n = len(left)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(left) - body))
             lw = max(14, min(26, w // 3))  # 왼쪽 열 폭
             rx = lw + 2  # 오른쪽 열이 시작하는 칸
@@ -3288,6 +3310,7 @@ def main(scr):
             if kind == 'R':  # [레이드] — 전설 · 메가진화 · 거다이맥스 · 다른 모습(2026-11-12 사용자 배치)
                 right = gym_right(st, g, 'R')
                 gsub = max(0, min(gsub, len(right) - 1))
+                gsub_n = len(right)
                 for k, (gg, rk) in enumerate(right):
                     y, cur = 2 + k, gcol and k == gsub
                     if rk == 'R':
@@ -3308,6 +3331,7 @@ def main(scr):
             elif kind == 'G':
                 right = gym_right(st, g)
                 gsub = max(0, min(gsub, len(right) - 1))
+                gsub_n = len(right)
                 gtop = max(0, min(min(max(gtop, gsub - body + 2), gsub), len(right) - body + 1))
                 for k, (gg, i) in enumerate(right[gtop:gtop + body - 1]):
                     y, cur = 2 + k, gcol and gtop + k == gsub
@@ -3353,6 +3377,7 @@ def main(scr):
                                         f'{FORM_RAIDS[rkind][1]} {len(rows)} · {FORM_PRICE} RP per item · ↑↓ · Enter prepare · q'), w - 2), curses.A_DIM)
             body = h - 3
             sel = max(0, min(sel, len(rows) - 1))
+            sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, p in enumerate(rows[top:top + body]):
                 cur = top + k == sel
@@ -3508,6 +3533,7 @@ def main(scr):
                                       f'Base {name(base_m["id"])} Lv{box_level(base_m)} · {iv_text(base_m)} — keeps the base\'s level and IVs, uses up the material (can\'t be undone)'), w, curses.A_DIM)
             shown_k = chg_only if chg_from == 'use' else list(range(len(opts)))  # 가방에서 왔으면 그 아이템 칸만(메가 줄에 커서가 놓였다)
             sel = max(0, min(sel, len(shown_k) - 1))
+            sel_n = len(shown_k)
             for row, k in enumerate(shown_k):
                 f, (what, ref), ok, why = opts[k]
                 cost = (L('재료 ', 'material ') + f'{name(st["box"][ref]["id"])} Lv{box_level(st["box"][ref])} · {iv_text(st["box"][ref])}' if what == 'mon'
@@ -3548,6 +3574,7 @@ def main(scr):
                 rows = [(i, ('♥' if i == st['partner'] else '⚔' if i in st.get('team', []) else ' ') + ('✨' if m.get('shiny') else '') + ('◆' if m.get('alpha') else '')
                          + bag_text(m, rw - 3)) for i, m in ((i, st['box'][i]) for i in order)]
                 sel = max(0, min(sel, len(rows) - 1))
+                sel_n = len(rows)
                 top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
                 for k, (i, text) in enumerate(rows[top:top + body]):
                     cur = tcol and top + k == sel
@@ -3565,6 +3592,7 @@ def main(scr):
                          L('정리할 것이 없다 — 같은 종이 둘 이상일 때 가장 좋은 것만 남긴다.', 'Nothing to tidy — only duplicates are sent.'), rw + rx, curses.A_DIM, rx)
                 room = max(1, h - 2 - y)
                 sel = max(0, min(sel, len(tidy_all) - 1))
+                sel_n = len(tidy_all)
                 top = max(0, min(min(max(top, sel - room + 1), sel), max(0, len(tidy_all) - room)))
                 for k, i in enumerate(tidy_all[top:top + room]):
                     skip = tidy_key(st, i) in tidy_skip
@@ -3579,6 +3607,7 @@ def main(scr):
                                     f'{FORM_PRICE} RP (raid points) buys that form\'s item; Battle Tower BP fills any gap · BP {st.get("bp", 0)}'), rw + rx, curses.A_DIM, rx)
                 lb = max(1, body - (y_ - 2))  # 설명 아래 남은 줄
                 sel = max(0, min(sel, len(rows) - 1))
+                sel_n = len(rows)
                 top = max(0, min(min(max(top, sel - lb + 1), sel), len(rows) - lb))
                 for k, p in enumerate(rows[top:top + lb]):
                     cur = tcol and top + k == sel
@@ -3591,6 +3620,7 @@ def main(scr):
                                    'No RP yet — earn it in the Mega, Gigantamax and Form raids under [Raids] at the gyms.'), rw + rx, curses.A_DIM, rx)
             else:  # 볼 바꾸기 — 한 단계 위 볼로
                 sel = max(0, min(sel, len(TRADES) - 1))
+                sel_n = len(TRADES)
                 for k, (src, dst, cost) in enumerate(TRADES):
                     cur = tcol and k == sel
                     text = fit(L(f'{ball_name(src, cost)[0]} → {ball_name(dst, 1)[0]} · 가진 {st[src]}개',
@@ -3611,6 +3641,7 @@ def main(scr):
             put(scr, 1, 1, L(f'◀ 특수 모습 {len(have_sp)}/{len(SPECIALS)}   ● 만듦', f'◀ Special forms {len(have_sp)}/{len(SPECIALS)}   ● made'), curses.A_DIM)
             body = h - 3
             sel = max(0, min(sel, len(rows) - 1))
+            sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, (p, text) in enumerate(rows[top:top + body]):
                 btns.append((2 + k, 1, w - 1, ('info', p)))
@@ -3630,6 +3661,7 @@ def main(scr):
                               f'◀ Regional forms {len(st["forms"])}/{len(FORMS)} ▶   ● caught ○ seen'), curses.A_DIM)
             body = h - 4
             sel = max(0, min(sel, len(rows) - 1))
+            sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, (p, text) in enumerate(rows[top:top + body]):
                 if p in st['forms_seen']:
@@ -3652,6 +3684,7 @@ def main(scr):
             body = h - 4
             if rows:
                 sel = max(0, min(sel, len(rows) - 1))
+                sel_n = len(rows)
                 top = min(max(top, sel - body + 1), sel)  # 커서가 화면 안에 있게
             top = max(0, min(top, len(rows) - body))
             for k, (key, text) in enumerate(rows[top:top + body]):
@@ -3707,6 +3740,19 @@ def main(scr):
                     scr.timeout(max(60, 600 - int((time.time() - t0) * 1000)))
 
         key = getkey(scr, 2000)
+        wheel, mx, my, mb = 0, -1, -1, 0
+        if key == curses.KEY_MOUSE:  # 휠: 위는 BUTTON4, 아래는 macOS ncurses 6.0(마우스 v1)에 BUTTON5 가 없어 REPORT_MOUSE_POSITION 으로
+            try:  # 온다(2026-12-08 가상 터미널로 실측) — 전엔 아래 휠을 못 받았고, 위 휠은 맨 윗줄만 옮겨 그릴 때 되돌려졌다
+                _, mx, my, _, mb = curses.getmouse()
+            except curses.error:
+                pass
+            if mb & curses.BUTTON4_PRESSED:
+                wheel = -1
+            elif mb & (getattr(curses, 'BUTTON5_PRESSED', 0) | curses.REPORT_MOUSE_POSITION) and not mb & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                wheel = 1
+            if wheel:  # 목록이 있는 화면에서만 — 메인·만남 화면에선 버튼 고르기가 움직이지 않게 버린다
+                key = (curses.KEY_UP if wheel < 0 else curses.KEY_DOWN) if view in WHEEL_VIEWS else -1
+        step = WHEEL_STEP if wheel else 1
         if view == 'fight' and key in (ord('x'), ord('X')):  # 연출 단계 — PC 설정 battle_fx: 자동 → 전체 → 끔
             _lang.put('battle_fx', FX_CYCLE.get(_lang.get('battle_fx', 'auto'), 'auto'))
             key = -1
@@ -3782,7 +3828,7 @@ def main(scr):
             elif key == curses.KEY_LEFT:
                 gcol, key = 0, -1
             elif gcol and key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
-                gsub += {curses.KEY_UP: -1, curses.KEY_DOWN: 1, curses.KEY_PPAGE: -(h - 5), curses.KEY_NPAGE: h - 5}[key]
+                gsub = list_step(gsub, gsub_n, key, step, h - 5)
                 key = -1
             elif key in (ord('q'), 27) and gcol:
                 gcol, act, key = 0, None, -1
@@ -3800,7 +3846,7 @@ def main(scr):
             elif key == curses.KEY_LEFT:
                 bcol, key = 0, -1
             elif not bcol and key in (curses.KEY_UP, curses.KEY_DOWN):
-                bcat, sel, top, msg = max(0, min(len(groups) - 1, bcat + (1 if key == curses.KEY_DOWN else -1))), 0, 0, ''
+                bcat, sel, top, msg = list_step(bcat, len(groups), key, step), 0, 0, ''
                 key = -1
             elif key in (ord('q'), 27) and bcol:
                 bcol, act, key = 0, None, -1
@@ -3824,7 +3870,7 @@ def main(scr):
             elif key == curses.KEY_LEFT:
                 tcol, confirm, msg, key = 0, None, '', -1
             elif not tcol and key in (curses.KEY_UP, curses.KEY_DOWN):
-                tm, sel, top, confirm, msg = max(0, min(3, tm + (1 if key == curses.KEY_DOWN else -1))), 0, 0, None, ''
+                tm, sel, top, confirm, msg = list_step(tm, 4, key, step), 0, 0, None, ''
                 key = -1
             elif key in (ord('q'), 27) and tcol:
                 tcol, act, confirm, msg, key = 0, None, None, '', -1
@@ -3847,7 +3893,7 @@ def main(scr):
                 [n for n in DEX if gen(n) == gen(info)]  # 같은 세대(리전폼은 리전폼) 전부 앞뒤로 — 못 본 것은 실루엣(2026-11-11)
             info = seen[(seen.index(info) + (1 if key == curses.KEY_RIGHT else -1)) % len(seen)]
         elif lists and key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
-            sel += {curses.KEY_UP: -1, curses.KEY_DOWN: 1, curses.KEY_PPAGE: -(h - 4), curses.KEY_NPAGE: h - 4}[key]
+            sel = list_step(sel, sel_n, key, step, h - 4)
         elif view == 'wild' and key in (curses.KEY_UP, curses.KEY_DOWN):  # ↑↓ 는 던질 볼을 바로 바꾼다, ←→ 는 던지기·도망(2026-11-10 사용자)
             ball_pick, msg = wild_ball_step(st, default_ball(st, ball_pick), key), ''
         elif view == 'wild' and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
@@ -3901,18 +3947,9 @@ def main(scr):
                 act = ('gym', gi) if act == 'gym_sel' else ('pin', f'champ{gi[0]}' if gi[1] == 'L' else f'gym:{gi[0]}-{gi[1]}')
             else:
                 act = ('gym', (g, kind)) if act == 'gym_sel' else None
-        if key == curses.KEY_MOUSE:
-            try:
-                _, mx, my, _, b = curses.getmouse()
-                if b & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
-                    act = next((a for by, x0, x1, a in btns if my == by and x0 <= mx < x1), None)
-                    focus = act if act in acts else focus
-                elif b & getattr(curses, 'BUTTON4_PRESSED', 0):
-                    top -= 3
-                elif b & getattr(curses, 'BUTTON5_PRESSED', 0):
-                    top += 3
-            except curses.error:
-                pass
+        if key == curses.KEY_MOUSE and mb & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+            act = next((a for by, x0, x1, a in btns if my == by and x0 <= mx < x1), None)
+            focus = act if act in acts else focus
         if act == 'sort' and view == 'trade':
             bag_sort, top, sel, msg = (bag_sort + 1) % len(SORTS), 0, 0, ''
             _lang.put('bag_sort', bag_sort)  # PC 설정에 — 다시 열어도 그 정렬
@@ -5310,6 +5347,10 @@ def selftest():
     assert shiny_rate(rb2, 25) == SHINY_RATE * 2 and shiny_rate({**rb2, 'rebirth': 9}, 25) == SHINY_RATE * 2 ** REBIRTH_SHINY_CAP
     rb2['box'].append({'id': 152, 'xp': 0}); rb2['team'] = [0, 1]
     assert [i for i, _, _ in team_of(rb2, 2)] == [0, 1] and [i for i, _, _ in team_of(rb2, 1)] == [0]  # 동행(피카츄)은 2세대에도
+    U, D = curses.KEY_UP, curses.KEY_DOWN  # 목록 커서: ↑↓ 는 끝에서 반대쪽으로, 휠(3칸)·PgDn 은 끝에서 멈춤
+    assert (list_step(0, 5, U), list_step(4, 5, D), list_step(2, 5, D)) == (4, 0, 3)
+    assert (list_step(3, 5, D, 3), list_step(1, 5, U, 3), list_step(0, 5, curses.KEY_NPAGE, 1, 10)) == (4, 0, 4)
+    assert list_step(0, 0, U) == -1 and list_step(0, 1, D) == 0
     # 만남 화면 ↑↓ — 던질 수 있는 볼 사이를 바로 오가고 끝에서 멈춘다(전설엔 몬스터볼·슈퍼볼을 건너뜀)
     wb = new_state(); wb['wild'] = {'id': 25, 'balls': 0}; wb['balls'], wb['super'], wb['hyper'], wb['master'] = 3, 0, 2, 1
     U, D = curses.KEY_UP, curses.KEY_DOWN
