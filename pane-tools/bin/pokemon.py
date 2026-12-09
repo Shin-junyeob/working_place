@@ -21,14 +21,14 @@
 - 볼 네 가지: 몬스터볼 · 슈퍼볼(1.5배) · 하이퍼볼(2배) · 마스터볼(반드시 잡힘). 전설·환상은 하이퍼볼·마스터볼로만
   잡힌다(다른 볼은 쓰지 않고 알려만 준다). 마스터볼은 세대마다 두 개 — 8관 지방 정복과 사천왕·챔피언 첫 승리.
   체육관은 처음 이길 때마다 이상한사탕 1개(2026-12-07 사용자 — 전엔 하이퍼볼). [교환] → [몬스터볼]에서 볼을 위 단계로 바꾼다(TRADES — 몬스터볼 5 → 슈퍼볼,
-  슈퍼볼 20 → 하이퍼볼, 하이퍼볼 5 → 마스터볼).
+  슈퍼볼 10 → 하이퍼볼, 하이퍼볼 5 → 마스터볼).
 - 일한 보상 — 그날 push·PR 병합·배포가 든 completed 가 하나라도 있으면 탐색 +WORK_EXPLORES(하루 한 번, 기록은 feed.py 가 읽는
   ~/.claude/jobs 의 timeline), 주말이면 +WEEKEND_EXPLORES. 그런 날이 STREAK_DAYS 일 연속이면 탐색 +STREAK_BONUS 더 — 쉰 주말은
   연속을 끊지 않고, 일한 주말은 하루로 센다.
 - 알(2026-12-07 사용자): 잡을 때 EGG_CATCH 확률로 · 지방 정복 · 배틀 타워 상으로 하나씩 가방에 쌓인다(st['egg_bag'], 개수 제한 없음 — 종류 2·5·7·10·12km 는 EGG_TIER_W 가중치).
   가방에서 알 → 품을 포켓몬(egg_choices — 도감에서 본 1단계 종 중 알 종류가 같은 것, 전설·환상 빼고)을 골라 품는다(incubate, 동시에 EGG_MAX 개). 품은 알은 받은 때(base)부터
   따로 자라 고른 종이 태어나고, 메인 화면에 한 줄씩(egg_lines). 덤 볼은 없다. 12km 알은 이로치 ×2(EGG_KM_SHINY).
-- 주간 과제: 주마다(월요일) WEEKLY 에서 하나 — 이루면 WEEKLY_PRIZE. 일일 과제: 날마다 DAILY 에서 하나 — 이루면 탐색 +DAILY_PRIZE(daily · bump 가 함께 센다).
+- 주간 과제: 주마다(월요일) WEEKLY 에서 하나 — 이루면 WEEKLY_PRIZE. 일일 과제: 날마다 DAILY 에서 하나 — 이루면 탐색 +DAILY_PRIZE · 슈퍼볼 +DAILY_SUPER(daily · bump 가 함께 센다).
 - 리전폼(알로라·가라르·히스이·팔데아 모습, FORMS): 이전 세대 탐색(OLD_GEN_RATE)에 그 종의 세대가 지난 폼이 함께 나온다.
   잡으면 가방에 폼 번호(FORMS 의 키, 10000 위)로 들어가 진화·레벨·배틀을 한다 — 종족값·타입은 그 모습 것(battle.json),
   세대·진화 단계는 원래 종으로(sp). 같은 지방 모습으로 진화하고(evo_next), 지방 전용 진화형(REGIONAL_EVO)도 있다.
@@ -105,7 +105,7 @@ BOXED_WEIGHT = 0.1  # 지금 가방에 있는 종은 다른 종의 1/10 만 나�
 EVO_WILD_WEIGHT = 0.1  # 이전 세대 종에서 진화하는 종(에브이·블래키 등)도 1/10 — 주로 진화로 얻게(evo_wild)
 SHINY_RATE = 1 / 256
 # [교환] → [몬스터볼]: (낼 볼, 받을 볼, 개수) — 마스터볼까지 몬스터볼 500개(5×20×5). 전설은 하이퍼볼부터라 슈퍼볼→하이퍼볼이 비싸다(2026-10-28)
-TRADES = [('balls', 'super', 5), ('super', 'hyper', 20), ('hyper', 'master', 5)]
+TRADES = [('balls', 'super', 5), ('super', 'hyper', 10), ('hyper', 'master', 5)]  # 슈퍼볼 → 하이퍼볼 20 → 10(2026-12-09 사용자 — 타워가 볼을 안 줘 하이퍼볼 구할 곳이 없었다)
 BALL_BONUS = {'ball': 1.0, 'super': 1.5, 'hyper': 2.0}  # 마스터볼은 배율 없이 반드시 잡힌다(throw)
 SUPER_SESSIONS = 1  # 하루에 내보낸 일을 끝낸 세션이 이만큼이면 슈퍼볼 1개 — 세션 하나만 쓰는 PC도 받게(2026-10-21 3→1)
 SHIP = re.compile(r'(?<![a-z])PRs?(?![a-z])|병합|배포|(?<![a-z])(merge|deploy|push|release)|푸시|올렸|릴리스', re.I)  # completed 요약에 이게 있으면 '내보낸 일'
@@ -150,6 +150,7 @@ WEEKLY = [('catch', 8, '포켓몬 {n}마리 잡기', 'Catch {n} Pokémon'), ('ex
 DAILY = [('catch', 3, '포켓몬 {n}마리 잡기', 'Catch {n} Pokémon'), ('explore', 5, '풀숲 {n}번 탐색', 'Explore {n} times'),
          ('gym', 1, '체육관·사천왕 {n}번 이기기', 'Win {n} gym/league battle'), ('evolve', 1, '{n}번 진화시키기', 'Evolve {n} time')]
 DAILY_PRIZE = 1
+DAILY_SUPER = 1  # 일일 과제 슈퍼볼(2026-12-09 사용자)
 WEEKLY_PRIZE = [('candy', 1), ('extra', 5)]  # 이상한사탕 1개(동료 즉시 진화) · 탐색 +5 — 볼은 배틀 타워로 넉넉해 뺐다(2026-11-23 사용자)
 EGG_SHINY = 1 / 64
 EGG_TIER_W = {'wild': (15, 60, 12, 10, 3), 7: (30, 50, 15, 5, 0), 21: (10, 35, 30, 20, 5), 49: (0, 15, 25, 35, 25)}  # 알 종류(EGG_KM 2·5·7·10·12km) 가중치 — 야생·지방 정복 / 타워 n연승(2026-12-07 사용자)
@@ -1097,7 +1098,7 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
             return (L(f'주말 부스트! {pn}(이)가 신나서 탐색 기회 +{k}!', f'Weekend boost! {pn} is excited: +{k} explores!') if k > WORK_EXPLORES else
                     L(f'오늘도 일했다! {pn}(이)가 신나서 탐색 기회 +{k}!', f'Shipped today! {pn} is excited: +{k} explore!')), False
         if n['kind'] == 'daily':
-            return L(f'일일 과제 달성! {pn}(이)가 신나서 탐색 기회 +{DAILY_PRIZE}!', f'Daily challenge done! {pn} is excited: +{DAILY_PRIZE} explore!'), False
+            return L(f'일일 과제 달성! {pn}(이)가 신나서 탐색 기회 +{DAILY_PRIZE} · 슈퍼볼 +{DAILY_SUPER}!', f'Daily challenge done! {pn} is excited: +{DAILY_PRIZE} explore · +{DAILY_SUPER} Great Ball!'), False
         if n['kind'] == 'weekly':
             ko = '·'.join(ball_name(b, c)[0] for b, c in WEEKLY_PRIZE)
             en = ', '.join(ball_name(b, c)[1] for b, c in WEEKLY_PRIZE)
@@ -1502,9 +1503,9 @@ def daily_text(st):
     dy = daily(st)
     _, goal, ko, en = next(x for x in DAILY if x[0] == dy['kind'])
     if dy['done']:
-        return L(f'일일 과제 완료 ✔ — {ko.format(n=goal)} (탐색 +{DAILY_PRIZE})', f'Daily done ✔ — {en.format(n=goal)} (+{DAILY_PRIZE} explore)')
-    return L(f'일일 과제: {ko.format(n=goal)} {min(dy["n"], goal)}/{goal} — 보상: 탐색 +{DAILY_PRIZE}',
-             f'Daily: {en.format(n=goal)} {min(dy["n"], goal)}/{goal} — prize: +{DAILY_PRIZE} explore')
+        return L(f'일일 과제 완료 ✔ — {ko.format(n=goal)} (탐색 +{DAILY_PRIZE} · 슈퍼볼 +{DAILY_SUPER})', f'Daily done ✔ — {en.format(n=goal)} (+{DAILY_PRIZE} explore · +{DAILY_SUPER} Great)')
+    return L(f'일일 과제: {ko.format(n=goal)} {min(dy["n"], goal)}/{goal} — 보상: 탐색 +{DAILY_PRIZE} · 슈퍼볼 +{DAILY_SUPER}',
+             f'Daily: {en.format(n=goal)} {min(dy["n"], goal)}/{goal} — prize: +{DAILY_PRIZE} explore · +{DAILY_SUPER} Great')
 
 
 def bump(st, kind, k=1, key=None, day=None):
@@ -1515,6 +1516,7 @@ def bump(st, kind, k=1, key=None, day=None):
         if dy['n'] >= next(g for kd, g, _, _ in DAILY if kd == kind):
             dy['done'] = True
             st['extra'] = st.get('extra', 0) + DAILY_PRIZE  # 받은 탐색은 tickets 에 더해진다
+            st['super'] += DAILY_SUPER
             tell(st, 'daily')
     w = weekly(st, key)
     if w['kind'] != kind or w['done']:
@@ -4613,11 +4615,11 @@ def selftest():
     lg['wild'], lg['balls'], lg['super'] = {'id': 19, 'balls': 3}, 0, 1
     assert abs(catch_rate(19) - 0.7) < 1e-9 and throw(lg, 0, r95) == 'missed' and throw(lg, 0, r95, 'super') == 'caught'
     assert abs(catch_rate(143) - (0.35 + 0.35 * 25 / 255)) < 1e-9  # 잠만보 약 38%
-    # 교환: 몬스터볼 5 → 슈퍼볼 · 슈퍼볼 20 → 하이퍼볼(훈장이 센다) · 하이퍼볼 5 → 마스터볼, 모자라면 그대로 — 마스터볼까지 몬스터볼 500개
-    assert math.prod(c for _, _, c in TRADES) == 500
+    # 교환: 몬스터볼 5 → 슈퍼볼 · 슈퍼볼 10 → 하이퍼볼(훈장이 센다) · 하이퍼볼 5 → 마스터볼, 모자라면 그대로 — 마스터볼까지 몬스터볼 250개
+    assert math.prod(c for _, _, c in TRADES) == 250
     ex = new_state()
-    ex['balls'], ex['super'], ex['hyper'] = 12, 19, 4
-    assert exchange(ex, 0) and (ex['balls'], ex['super']) == (7, 20) and exchange(ex, 1) and (ex['super'], ex['hyper']) == (0, 5)
+    ex['balls'], ex['super'], ex['hyper'] = 12, 9, 4
+    assert exchange(ex, 0) and (ex['balls'], ex['super']) == (7, 10) and exchange(ex, 1) and (ex['super'], ex['hyper']) == (0, 5)
     assert ex['exchanged'] == 1 and exchange(ex, 2) and (ex['hyper'], ex['master']) == (0, 1) and not exchange(ex, 2) and not exchange(ex, 1)
     # 슈퍼볼 보상: 내보낸 일(push·PR·배포)이 있는 날마다 1개(하루 1개), 켠 날 전은 주지 않는다
     jd = tempfile.mkdtemp()
@@ -4804,15 +4806,15 @@ def selftest():
     dy = daily(dq, '2026-11-19')
     kind, goal = dy['kind'], next(g for k, g, _, _ in DAILY if k == dy['kind'])
     other = next(k for k, *_ in DAILY if k != kind)
-    t0 = tickets(dq, 0)
+    t0, s0 = tickets(dq, 0), dq['super']
     bump(dq, other, day='2026-11-19')
     assert dq['daily']['n'] == 0
     for _ in range(goal):
         bump(dq, kind, day='2026-11-19')
-    assert dq['daily']['done'] and dq['extra'] == DAILY_PRIZE and tickets(dq, 0) == t0 + DAILY_PRIZE
+    assert dq['daily']['done'] and dq['extra'] == DAILY_PRIZE and tickets(dq, 0) == t0 + DAILY_PRIZE and dq['super'] == s0 + DAILY_SUPER
     assert any(n['kind'] == 'daily' for n in dq['news'])
     bump(dq, kind, day='2026-11-19')
-    assert dq['extra'] == DAILY_PRIZE  # 두 번 주지 않는다
+    assert dq['extra'] == DAILY_PRIZE and dq['super'] == s0 + DAILY_SUPER  # 두 번 주지 않는다
     assert daily(dq, '2026-11-20')['n'] == 0 and not dq['daily']['done']  # 다음 날은 새 과제
     assert len({daily(new_state(), f'2026-12-{d:02d}')['kind'] for d in range(1, 29)}) > 1  # 날마다 바뀐다
     assert daily_text(dq).startswith(L('일일 과제', 'Daily'))
