@@ -21,7 +21,7 @@
 - 볼 네 가지: 몬스터볼 · 슈퍼볼(1.5배) · 하이퍼볼(2배) · 마스터볼(반드시 잡힘). 전설·환상은 하이퍼볼·마스터볼로만
   잡힌다(다른 볼은 쓰지 않고 알려만 준다). 마스터볼은 세대마다 두 개 — 8관 지방 정복과 사천왕·챔피언 첫 승리.
   체육관은 처음 이길 때마다 이상한사탕 1개(2026-12-07 사용자 — 전엔 하이퍼볼). [교환] → [몬스터볼]에서 볼을 위 단계로 바꾼다(TRADES — 몬스터볼 5 → 슈퍼볼,
-  슈퍼볼 10 → 하이퍼볼, 하이퍼볼 5 → 마스터볼).
+  슈퍼볼 10 → 하이퍼볼, 하이퍼볼 5 → 마스터볼 · BP 2 → 슈퍼볼, BP 20 → 하이퍼볼).
 - 일한 보상 — 그날 push·PR 병합·배포가 든 completed 가 하나라도 있으면 탐색 +WORK_EXPLORES(하루 한 번, 기록은 feed.py 가 읽는
   ~/.claude/jobs 의 timeline), 주말이면 +WEEKEND_EXPLORES. 그런 날이 STREAK_DAYS 일 연속이면 탐색 +STREAK_BONUS 더 — 쉰 주말은
   연속을 끊지 않고, 일한 주말은 하루로 센다.
@@ -105,7 +105,7 @@ BOXED_WEIGHT = 0.1  # 지금 가방에 있는 종은 다른 종의 1/10 만 나�
 EVO_WILD_WEIGHT = 0.1  # 이전 세대 종에서 진화하는 종(에브이·블래키 등)도 1/10 — 주로 진화로 얻게(evo_wild)
 SHINY_RATE = 1 / 256
 # [교환] → [몬스터볼]: (낼 볼, 받을 볼, 개수) — 마스터볼까지 몬스터볼 500개(5×20×5). 전설은 하이퍼볼부터라 슈퍼볼→하이퍼볼이 비싸다(2026-10-28)
-TRADES = [('balls', 'super', 5), ('super', 'hyper', 10), ('hyper', 'master', 5)]  # 슈퍼볼 → 하이퍼볼 20 → 10(2026-12-09 사용자 — 타워가 볼을 안 줘 하이퍼볼 구할 곳이 없었다)
+TRADES = [('balls', 'super', 5), ('super', 'hyper', 10), ('hyper', 'master', 5), ('bp', 'super', 2), ('bp', 'hyper', 20)]  # 뒤 둘은 BP 상점(2026-12-09 사용자 — 쓸 곳 없이 쌓이던 타워 BP, 마스터볼은 안 판다) · 슈퍼볼 → 하이퍼볼 20 → 10(2026-12-09 사용자 — 타워가 볼을 안 줘 하이퍼볼 구할 곳이 없었다)
 BALL_BONUS = {'ball': 1.0, 'super': 1.5, 'hyper': 2.0}  # 마스터볼은 배율 없이 반드시 잡힌다(throw)
 SUPER_SESSIONS = 1  # 하루에 내보낸 일을 끝낸 세션이 이만큼이면 슈퍼볼 1개 — 세션 하나만 쓰는 PC도 받게(2026-10-21 3→1)
 SHIP = re.compile(r'(?<![a-z])PRs?(?![a-z])|병합|배포|(?<![a-z])(merge|deploy|push|release)|푸시|올렸|릴리스', re.I)  # completed 요약에 이게 있으면 '내보낸 일'
@@ -983,7 +983,7 @@ def _caught(st, t, w, rng):
 def exchange(st, k):
     """TRADES[k] 한 번 — 낼 볼 cost 개 → 받을 볼 1개. 바꿨으면 True. 하이퍼볼로 바꾸면 'hyper1' 훈장이 센다."""
     src, dst, cost = TRADES[k]
-    if st[src] < cost:
+    if st.get(src, 0) < cost:
         return False
     st[src] -= cost
     st[dst] += 1
@@ -1194,11 +1194,13 @@ def hatch(st, t, rng=random):
 
 
 def ball_name(kind, k):
-    """('balls'|'super'|'hyper'|'master'|'candy'|'extra', 개수) → (한국어, 영어) — '몬스터볼 2개'."""
+    """('balls'|'super'|'hyper'|'master'|'candy'|'extra'|'bp', 개수) → (한국어, 영어) — '몬스터볼 2개'."""
     ko, en = {'balls': ('몬스터볼', 'Poké Ball'), 'super': ('슈퍼볼', 'Great Ball'), 'hyper': ('하이퍼볼', 'Ultra Ball'),
-              'master': ('마스터볼', 'Master Ball'), 'candy': ('이상한사탕', 'Rare Cand'), 'extra': ('', '')}[kind]
+              'master': ('마스터볼', 'Master Ball'), 'candy': ('이상한사탕', 'Rare Cand'), 'extra': ('', ''), 'bp': ('', '')}[kind]
     if kind == 'candy':
         return f'{ko} {k}개', f'{k} {en}{"ies" if int(k) > 1 else "y"}'
+    if kind == 'bp':
+        return f'{k} BP', f'{k} BP'
     if kind == 'extra':
         return f'탐색 +{k}', f'+{k} explore{"s" if int(k) > 1 else ""}'
     return f'{ko} {k}개', f'{k} {en}{"s" if int(k) > 1 else ""}'
@@ -3626,12 +3628,12 @@ def main(scr):
                 sel_n = len(TRADES)
                 for k, (src, dst, cost) in enumerate(TRADES):
                     cur = tcol and k == sel
-                    text = fit(L(f'{ball_name(src, cost)[0]} → {ball_name(dst, 1)[0]} · 가진 {st[src]}개',
-                                 f'{ball_name(src, cost)[1]} → {ball_name(dst, 1)[1]} · have {st[src]}'), rw)
+                    text = fit(L(f'{ball_name(src, cost)[0]} → {ball_name(dst, 1)[0]} · 가진 {st.get(src, 0)}{"" if src == "bp" else "개"}',
+                                 f'{ball_name(src, cost)[1]} → {ball_name(dst, 1)[1]} · have {st.get(src, 0)}'), rw)
                     btns.append((2 + k, rx, w - 1, ('swap', k)))
                     put(scr, 2 + k, rx, text.ljust(rw) if cur else text, curses.A_REVERSE if cur else 0)
-                para(scr, 3 + len(TRADES), L(f'지금: 몬스터볼 {st["balls"]} · 슈퍼볼 {st["super"]} · 하이퍼볼 {st["hyper"]} · 마스터볼 {st["master"]}',
-                                             f'Now: Poké {st["balls"]} · Great {st["super"]} · Ultra {st["hyper"]} · Master {st["master"]}'), rw + rx, curses.A_DIM, rx)
+                para(scr, 3 + len(TRADES), L(f'지금: 몬스터볼 {st["balls"]} · 슈퍼볼 {st["super"]} · 하이퍼볼 {st["hyper"]} · 마스터볼 {st["master"]} · BP {st.get("bp", 0)}',
+                                             f'Now: Poké {st["balls"]} · Great {st["super"]} · Ultra {st["hyper"]} · Master {st["master"]} · BP {st.get("bp", 0)}'), rw + rx, curses.A_DIM, rx)
             button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
         elif view == 'dex' and dg == GENS + 2:  # 도감 마지막 쪽 — 특수 모습(메가진화·거다이맥스·원시회귀·울트라버스트)
             have_sp, og, items = st.get('specials', []), opened_gen(st), st.get('items', {})  # made 라 부르면 made() 를 가려 [박사에게]가 꺼졌다
@@ -4026,7 +4028,7 @@ def main(scr):
                 save(st)
             msg = L(f'{ball_name(src, cost)[0]}를 {ball_name(dst, 1)[0]}로 바꿨다! (지금 {st[dst]}개)',
                     f'Swapped {ball_name(src, cost)[1]} for {ball_name(dst, 1)[1]}! (now {st[dst]})') if ok else \
-                L(f'{ball_name(src, cost)[0]}가 있어야 바꿀 수 있다 (지금 {st[src]}개)', f'You need {ball_name(src, cost)[1]} (have {st[src]})')
+                L(f'{ball_name(src, cost)[0]}가 있어야 바꿀 수 있다 (지금 {st.get(src, 0)})', f'You need {ball_name(src, cost)[1]} (have {st.get(src, 0)})')
             act = None
         if act == 'badges' and view == 'main':  # 장식한 게 있으면 '장식 중'부터, 없으면 첫 분류(포획)부터
             view, top, sel, msg, bcol = 'badges', 0, 0, '', 0
@@ -4616,11 +4618,17 @@ def selftest():
     assert abs(catch_rate(19) - 0.7) < 1e-9 and throw(lg, 0, r95) == 'missed' and throw(lg, 0, r95, 'super') == 'caught'
     assert abs(catch_rate(143) - (0.35 + 0.35 * 25 / 255)) < 1e-9  # 잠만보 약 38%
     # 교환: 몬스터볼 5 → 슈퍼볼 · 슈퍼볼 10 → 하이퍼볼(훈장이 센다) · 하이퍼볼 5 → 마스터볼, 모자라면 그대로 — 마스터볼까지 몬스터볼 250개
-    assert math.prod(c for _, _, c in TRADES) == 250
+    assert math.prod(c for _, _, c in TRADES[:3]) == 250
     ex = new_state()
     ex['balls'], ex['super'], ex['hyper'] = 12, 9, 4
     assert exchange(ex, 0) and (ex['balls'], ex['super']) == (7, 10) and exchange(ex, 1) and (ex['super'], ex['hyper']) == (0, 5)
     assert ex['exchanged'] == 1 and exchange(ex, 2) and (ex['hyper'], ex['master']) == (0, 1) and not exchange(ex, 2) and not exchange(ex, 1)
+    # BP 상점: BP 2 → 슈퍼볼 · BP 20 → 하이퍼볼, BP 가 없던 저장 파일도 그대로 '모자람'
+    assert not exchange(ex, 3) and not exchange(ex, 4)
+    ex['bp'] = 21
+    assert exchange(ex, 4) and (ex['bp'], ex['hyper']) == (1, 1) and not exchange(ex, 4) and not exchange(ex, 3)
+    ex['bp'] = 2
+    assert exchange(ex, 3) and (ex['bp'], ex['super']) == (0, 1) and ball_name('bp', 20) == ('20 BP', '20 BP')
     # 슈퍼볼 보상: 내보낸 일(push·PR·배포)이 있는 날마다 1개(하루 1개), 켠 날 전은 주지 않는다
     jd = tempfile.mkdtemp()
     def job(j, rows):
