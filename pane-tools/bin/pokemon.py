@@ -3109,7 +3109,8 @@ def main(scr):
                 mm = st['box'][i]
                 text = (f'⚔ ' if i in st.get('team', []) else '♥ ' if i == st['partner'] else '  ') + ('◆' if mm.get('alpha') else '') + bag_text(mm, w - 7) + ('' if ok else f'  · {why}')
                 btns.append((2 + k, 1, w - 1, ('userow', top + k)))
-                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, (curses.A_REVERSE if top + k == sel else 0) | (0 if ok else curses.A_DIM))
+                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text,  # 이로치는 금색 — 같은 종이 여럿이면 구별이 안 됐다(2026-12-09 사용자)
+                    (gold if mm.get('shiny') else 0) | (curses.A_REVERSE if top + k == sel else 0) | (0 if ok else curses.A_DIM))
             if not rows:
                 para(scr, 2, L('이 아이템을 쓸 수 있는 포켓몬이 없다.', 'No Pokémon can use this item.'), w, curses.A_DIM)
             else:
@@ -3530,7 +3531,7 @@ def main(scr):
             y = para(scr, 1, msg or L(f'{name(base_m["id"])} Lv{box_level(base_m)} · {iv_text(base_m)} — 특훈할 능력치를 고른다', f'{name(base_m["id"])} Lv{box_level(base_m)} · {iv_text(base_m)} — pick the stat to train')
                      if chg_from == 'use' and ukey in ('cap', 'gcap') else
                      msg or L(f'기본 {name(base_m["id"])} Lv{box_level(base_m)} · {iv_text(base_m)} — 레벨·개체값은 기본을 따르고 재료는 사라진다(되돌릴 수 없다)',
-                                      f'Base {name(base_m["id"])} Lv{box_level(base_m)} · {iv_text(base_m)} — keeps the base\'s level and IVs, uses up the material (can\'t be undone)'), w, curses.A_DIM)
+                                      f'Base {name(base_m["id"])} Lv{box_level(base_m)} · {iv_text(base_m)} — keeps the base\'s level and IVs, uses up the material (can\'t be undone)'), w, gold if base_m.get('shiny') and not msg else curses.A_DIM)
             shown_k = chg_only if chg_from == 'use' else list(range(len(opts)))  # 가방에서 왔으면 그 아이템 칸만(메가 줄에 커서가 놓였다)
             sel = max(0, min(sel, len(shown_k) - 1))
             sel_n = len(shown_k)
@@ -3546,7 +3547,7 @@ def main(scr):
                              f'{opt_name(f).split(" ")[0]} {cur} → {cur + cap_n}  ◀ {cap_n} ▶ (1–{cmax} · have {st.get("items", {}).get("cap", 0)})')
                 btns.append((y + 1 + row, 1, w - 1, ('chg', k)))
                 put(scr, y + 1 + row, 1, text.ljust(w - 2) if row == sel else text,
-                    (curses.A_REVERSE if row == sel else 0) | (0 if ok else curses.A_DIM))
+                    (gold if base_m.get('shiny') and not isinstance(f, tuple) else 0) | (curses.A_REVERSE if row == sel else 0) | (0 if ok else curses.A_DIM))
             x = button(h - 1, 1, L('바꾸기', 'change'), 'chg_sel')
             x = button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
             if chg_from == 'use' and ukey == 'cap':
@@ -4571,6 +4572,14 @@ def selftest():
     # Kitty 그래픽용: 여백을 잘라 PNG 로 다시 쓰면 그대로 읽힌다 · 회색은 밝기만
     cut = _pokedata.crop(px)
     assert len(cut) == 2 and len(cut[0]) == 3 and _pokedata.decode_png(_pokedata.encode_png(cut)) == cut
+    # 인터레이스(Adam7) PNG · IEND 뒤 찌꺼기도 읽는다 — 이로치 메가리자몽 Y·거다이맥스 일부 그림이 그렇다(2026-12-09)
+    im = [[(x * 40, y * 50, 7, 255 - x) for x in range(5)] for y in range(3)]
+    il = b''.join(b'\x00' + bytes(v for c in im[y][x0::dx] for v in c)
+                  for x0, y0, dx, dy in ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+                  for y in range(y0, 3, dy))
+    png_i = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 5, 3, 8, 6, 0, 0, 1))
+             + chunk(b'IDAT', zlib.compress(il)) + chunk(b'IEND', b'') + b'\x00\x00')
+    assert _pokedata.decode_png(png_i) == im
     assert _pokedata.crop(px, gray=True)[0][1] == (76, 76, 76, 255)  # 빨강의 밝기 0.299 × 255
     # 이로치: 기본 피카츄가 가방에 있어도 이로치 피카츄를 잡고, 이로치가 있어도 또 만난다
     sh = new_state()

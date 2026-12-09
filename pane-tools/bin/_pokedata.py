@@ -188,8 +188,8 @@ def ensure_detail(force=False):
 
 
 def decode_png(data):
-    """PNG → RGBA 행렬(행마다 (r, g, b, a)). PokeAPI 그림이 쓰는 팔레트(1~8비트)·RGB·RGBA 8비트만, 인터레이스 없이.
-    Pillow 와 7종(1·4·6·7·9세대)을 픽셀 단위로 대조해 일치(2026-10-20)."""
+    """PNG → RGBA 행렬(행마다 (r, g, b, a)). PokeAPI 그림이 쓰는 팔레트(1~8비트)·RGB·RGBA 8비트, 인터레이스(Adam7)도.
+    Pillow 와 7종(1·4·6·7·9세대)을 픽셀 단위로 대조해 일치(2026-10-20) · 인터레이스·IEND 뒤 찌꺼기는 이로치 특수 모습 그림(2026-12-09)."""
     if data[:8] != b'\x89PNG\r\n\x1a\n':
         raise ValueError('PNG 가 아니다')
     i, idat, plte, trns, hdr = 8, b'', [], b'', None
@@ -204,39 +204,55 @@ def decode_png(data):
             trns = body
         elif kind == b'IDAT':
             idat += body
+        elif kind == b'IEND':  # 뒤에 붙은 바이트는 버린다(메가리자몽 Y 이로치 그림 끝의 0 두 개)
+            break
     if not hdr:
         raise ValueError('IHDR 없음')
     w, h, depth, ctype, _, _, interlace = hdr
-    if interlace or ctype not in (0, 2, 3, 4, 6) or (ctype != 3 and depth != 8):
+    if ctype not in (0, 2, 3, 4, 6) or (ctype != 3 and depth != 8):
         raise ValueError(f'지원 안 하는 PNG (색 유형 {ctype}, {depth}비트)')
     ch = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ctype]  # 0 회색 · 4 회색+투명 — 배지 그림 일부(2026-10-21)
-    bpp, stride = max(1, ch * depth // 8), (w * ch * depth + 7) // 8
-    raw, prev, rows, p = zlib.decompress(idat), bytearray(stride), [], 0
-    for _ in range(h):
-        f, line = raw[p], bytearray(raw[p + 1:p + 1 + stride])
-        p += 1 + stride
-        for k in range(stride):  # 행 필터 되돌리기: 1 왼쪽 · 2 위 · 3 평균 · 4 Paeth
-            a, b = line[k - bpp] if k >= bpp else 0, prev[k]
-            c = prev[k - bpp] if k >= bpp else 0
-            if f == 1:
-                line[k] = (line[k] + a) & 255
-            elif f == 2:
-                line[k] = (line[k] + b) & 255
-            elif f == 3:
-                line[k] = (line[k] + (a + b) // 2) & 255
-            elif f == 4:
-                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
-                line[k] = (line[k] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
-        prev = line
-        if ctype == 3:
-            per = 8 // depth
-            idx = [(line[x // per] >> (8 - depth * (x % per + 1))) & ((1 << depth) - 1) for x in range(w)]
-            rows.append([plte[j] + (trns[j] if j < len(trns) else 255,) for j in idx])
-        elif ctype in (0, 4):
-            rows.append([(line[ch * x],) * 3 + ((line[ch * x + 1],) if ch == 2 else (255,)) for x in range(w)])
-        else:
-            rows.append([tuple(line[ch * x:ch * x + ch]) + (() if ch == 4 else (255,)) for x in range(w)])
-    return rows
+    bpp, raw = max(1, ch * depth // 8), zlib.decompress(idat)
+
+    def sub(p, w, h):  # p 부터 w×h 그림 하나(인터레이스면 그 단계) — (행들, 다음 위치)
+        stride = (w * ch * depth + 7) // 8
+        prev, rows = bytearray(stride), []
+        for _ in range(h):
+            f, line = raw[p], bytearray(raw[p + 1:p + 1 + stride])
+            p += 1 + stride
+            for k in range(stride):  # 행 필터 되돌리기: 1 왼쪽 · 2 위 · 3 평균 · 4 Paeth
+                a, b = line[k - bpp] if k >= bpp else 0, prev[k]
+                c = prev[k - bpp] if k >= bpp else 0
+                if f == 1:
+                    line[k] = (line[k] + a) & 255
+                elif f == 2:
+                    line[k] = (line[k] + b) & 255
+                elif f == 3:
+                    line[k] = (line[k] + (a + b) // 2) & 255
+                elif f == 4:
+                    pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                    line[k] = (line[k] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+            prev = line
+            if ctype == 3:
+                per = 8 // depth
+                idx = [(line[x // per] >> (8 - depth * (x % per + 1))) & ((1 << depth) - 1) for x in range(w)]
+                rows.append([plte[j] + (trns[j] if j < len(trns) else 255,) for j in idx])
+            elif ctype in (0, 4):
+                rows.append([(line[ch * x],) * 3 + ((line[ch * x + 1],) if ch == 2 else (255,)) for x in range(w)])
+            else:
+                rows.append([tuple(line[ch * x:ch * x + ch]) + (() if ch == 4 else (255,)) for x in range(w)])
+        return rows, p
+
+    if not interlace:
+        return sub(0, w, h)[0]
+    out, p = [[(0, 0, 0, 0)] * w for _ in range(h)], 0
+    for x0, y0, dx, dy in ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)):  # Adam7 일곱 단계
+        pw, ph = (w - x0 + dx - 1) // dx, (h - y0 + dy - 1) // dy
+        if pw and ph:  # 빈 단계는 데이터가 없다
+            rows, p = sub(p, pw, ph)
+            for r, row in enumerate(rows):
+                out[y0 + r * dy][x0::dx] = row
+    return out
 
 
 def xterm256(r, g, b):
