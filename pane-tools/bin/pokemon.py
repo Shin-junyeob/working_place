@@ -1298,12 +1298,13 @@ def item_targets(st, key, query=''):
     """그 아이템을 쓸 수 있는 포켓몬 [(가방 번호, 바꾸기 화면의 칸 번호들, 지금 쓸 수 있나, 못 쓰는 까닭)] — 레벨 높은 것부터.
     이상한사탕은 진화할 수 있는 포켓몬, 그 밖엔 change_options 에 그 아이템 칸이 있는 포켓몬(합체는 합체 상대가 가방에 있는 기본 포켓몬)."""
     out, q = [], query.lower()
+    top = opened_gen(st) if key == 'candy' else 0  # 한 번만 — 포켓몬마다 다시 세면 1,040마리에 3.8초, 키마다 렉(2026-12-11 사용자)
     for i in bag_order(st, None, 1):
         m = st['box'][i]
         if q not in name(m['id']).lower():  # 이름 찾기
             continue
         if key == 'candy':
-            if evolutions(st, m['id'], m.get('shiny')):
+            if any(gen(c) <= top for c in evo_next(m['id'])):  # evolutions() 가 비지 않음과 같다(열린 세대 안의 다음 모습)
                 out.append((i, [], True, ''))
             continue
         opts = change_options(st, i)
