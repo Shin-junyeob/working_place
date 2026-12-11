@@ -2082,6 +2082,22 @@ def list_step(i, n, key, step=1, page=10):
     return max(0, min(n - 1, i + d)) if n > 0 else i + d
 
 
+B5 = getattr(curses, 'BUTTON5_PRESSED', 0)  # 아래 휠 — 리눅스 ncurses(마우스 v2)엔 있고 macOS ncurses 6.0(v1)엔 없다
+
+
+def wheel_dir(mb, pos, last, b5=B5):
+    """마우스 이벤트 → 휠 -1(위) · 1(아래) · 0. BUTTON5 가 없는 v1 에선 아래 휠이 REPORT_MOUSE_POSITION 으로 오는데 마우스
+    움직임도 같은 비트라, 자리(pos)가 직전 이벤트(last)와 같을 때만 휠로 — 움직임은 칸이 바뀔 때만 온다. 전엔 움직임마다 목록
+    커서가 3칸씩 내려가 알 목록에서 엉뚱한 종(무장조 → 무우마)을 품었다(2026-12-11 사용자). BUTTON5 가 있으면 위치 알림을 아예 안 켠다."""
+    if mb & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+        return 0
+    if mb & curses.BUTTON4_PRESSED:
+        return -1
+    if b5:
+        return 1 if mb & b5 else 0
+    return 1 if mb & curses.REPORT_MOUSE_POSITION and pos == last else 0
+
+
 def wild_ball_step(st, picked, key):
     """만남 화면 ↑↓ — 던질 볼을 바로 위·아래 것으로(던질 수 있는 것만, 끝에서 멈춤). 포커스는 [던지기]·[도망]에 그대로 —
     전엔 ↑ 로 볼 목록에 올라가 고른 뒤 다시 [던지기]로 내려와야 했다(2026-11-10 사용자)."""
@@ -2802,7 +2818,7 @@ def main(scr):
     scr.timeout(2000)
     # 위치 보고까지 받아야 아래 휠이 읽힌다 — macOS ncurses 6.0 은 아래 휠을 REPORT_MOUSE_POSITION 으로만 넘기고, 이게 없으면
     # getmouse 가 실패했다(2026-12-08 가상 터미널 실측). 터미널 모드는 그대로 1000(누름만)이라 마우스 이동 신호는 오지 않는다.
-    curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
+    curses.mousemask(curses.ALL_MOUSE_EVENTS | (0 if B5 else curses.REPORT_MOUSE_POSITION))  # 위치 알림은 아래 휠을 그걸로만 받는 PC 에서만(wheel_dir)
     curses.mouseinterval(0)
     curses.start_color()
     curses.use_default_colors()
@@ -2818,6 +2834,7 @@ def main(scr):
     ball_pick = None  # 만남 화면에서 고른 볼(던지기 전까지는 고르기만)
     bag_sel, use_sel, cap_n = 0, 0, 1  # 가방·사용 화면에서 들어가기 전에 고르던 줄(돌아오면 그 줄로) · 은색 병뚜껑 쓸 개수
     pslot, query, pick_sort = 0, '', 1  # 팀 칸 고르기: 몇 번째 자리 · 이름 찾기 · 정렬(처음은 레벨순)
+    mouse_at = None  # 직전 마우스 이벤트 자리(wheel_dir)
     sel_n, gsub_n = 0, 0  # 마지막으로 그린 목록 줄 수 — ↑↓ 가 끝에서 반대쪽으로 넘어갈 때 쓴다(2026-12-08 사용자)
     reborn_i = None  # 환생 때 데려갈 가방 번호
     mon_i, naming = None, None  # 포켓몬 상세 화면의 가방 번호 · 이름 짓는 중이면 입력 중인 글(아니면 None)
@@ -3751,10 +3768,7 @@ def main(scr):
                 _, mx, my, _, mb = curses.getmouse()
             except curses.error:
                 pass
-            if mb & curses.BUTTON4_PRESSED:
-                wheel = -1
-            elif mb & (getattr(curses, 'BUTTON5_PRESSED', 0) | curses.REPORT_MOUSE_POSITION) and not mb & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
-                wheel = 1
+            wheel, mouse_at = wheel_dir(mb, (mx, my), mouse_at), (mx, my)
             if wheel:  # 목록이 있는 화면에서만 — 메인·만남 화면에선 버튼 고르기가 움직이지 않게 버린다
                 key = (curses.KEY_UP if wheel < 0 else curses.KEY_DOWN) if view in WHEEL_VIEWS else -1
         step = WHEEL_STEP if wheel else 1
@@ -3955,6 +3969,8 @@ def main(scr):
         if key == curses.KEY_MOUSE and mb & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
             act = next((a for by, x0, x1, a in btns if my == by and x0 <= mx < x1), None)
             focus = act if act in acts else focus
+            if isinstance(act, tuple) and act[0] in ('userow', 'chg'):  # 두 번 눌러 확정하는 줄 — 커서도 클릭한 줄로(클릭 뒤 Enter 가 커서 줄을 골랐다, 2026-12-11)
+                sel = act[1] if act[0] == 'userow' or chg_from != 'use' else chg_only.index(act[1]) if act[1] in chg_only else sel
         if act == 'sort' and view == 'trade':
             bag_sort, top, sel, msg = (bag_sort + 1) % len(SORTS), 0, 0, ''
             _lang.put('bag_sort', bag_sort)  # PC 설정에 — 다시 열어도 그 정렬
@@ -5370,6 +5386,10 @@ def selftest():
     assert (list_step(0, 5, U), list_step(4, 5, D), list_step(2, 5, D)) == (4, 0, 3)
     assert (list_step(3, 5, D, 3), list_step(1, 5, U, 3), list_step(0, 5, curses.KEY_NPAGE, 1, 10)) == (4, 0, 4)
     assert list_step(0, 0, U) == -1 and list_step(0, 1, D) == 0
+    rp, b4 = curses.REPORT_MOUSE_POSITION, curses.BUTTON4_PRESSED  # 휠: 마우스 움직임은 휠이 아니다(2026-12-11)
+    assert wheel_dir(b4, (3, 4), None, 0x200000) == -1 and wheel_dir(0x200000, (3, 4), None, 0x200000) == 1
+    assert wheel_dir(rp, (3, 4), (3, 4), 0x200000) == 0 and wheel_dir(curses.BUTTON1_CLICKED, (3, 4), (3, 4), 0) == 0  # v2: 위치 알림은 무시
+    assert (wheel_dir(rp, (3, 4), (3, 4), 0), wheel_dir(rp, (3, 5), (3, 4), 0), wheel_dir(rp, (3, 4), None, 0)) == (1, 0, 0)  # v1: 제자리만 휠
     # 만남 화면 ↑↓ — 던질 수 있는 볼 사이를 바로 오가고 끝에서 멈춘다(전설엔 몬스터볼·슈퍼볼을 건너뜀)
     wb = new_state(); wb['wild'] = {'id': 25, 'balls': 0}; wb['balls'], wb['super'], wb['hyper'], wb['master'] = 3, 0, 2, 1
     U, D = curses.KEY_UP, curses.KEY_DOWN
