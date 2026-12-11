@@ -17,6 +17,7 @@ import marshal
 import os
 import struct
 import threading
+import time
 import urllib.request
 import zlib
 
@@ -174,17 +175,32 @@ def has_forms(path, part=None):
         return False
 
 
-def ensure_detail(force=False):
-    """도감 상세 파일이 없으면 받아 만든다(CSV 5개, 처음 한 번). 네트워크 오류는 그대로 올린다."""
-    if os.path.exists(DETAIL) and not force and has_forms(DETAIL):
+DETAIL_DAYS = 30  # 받은 지 이만큼 지나면 다시 받는다 — 10/28 에 받은 파일엔 9세대 설명이 전부 영어였는데 PokeAPI 가 그 뒤 한국어를 채웠다(2026-12-11 사용자)
+
+
+def ensure_detail(force=False, now=None):
+    """도감 상세 파일이 없거나 DETAIL_DAYS 일 지났으면 받아 만든다(CSV 5개). 오래된 파일을 다시 받다 실패하면 그 파일을 그대로 쓰고,
+    파일이 아예 없을 때만 네트워크 오류를 그대로 올린다."""
+    have = os.path.exists(DETAIL) and has_forms(DETAIL)
+    if have and not force and (now or time.time()) - os.path.getmtime(DETAIL) < DETAIL_DAYS * 86400:
         return DETAIL
-    d = build_detail(_csv('pokemon_species_names'), _csv('pokemon_species_flavor_text'), _csv('pokemon'),
-                     _csv('pokemon_types'), _csv('type_names'))
+    try:
+        d = _fetch_detail()
+    except Exception:
+        if have:
+            os.utime(DETAIL)  # 오프라인이면 화면을 열 때마다 기다리지 않게 — 다음 시도는 DETAIL_DAYS 뒤
+            return DETAIL
+        raise
     os.makedirs(ROOT, exist_ok=True)
     with open(DETAIL + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(d, f, ensure_ascii=False, separators=(',', ':'))
     os.replace(DETAIL + '.tmp', DETAIL)
     return DETAIL
+
+
+def _fetch_detail():
+    return build_detail(_csv('pokemon_species_names'), _csv('pokemon_species_flavor_text'), _csv('pokemon'),
+                        _csv('pokemon_types'), _csv('type_names'))
 
 
 def decode_png(data):

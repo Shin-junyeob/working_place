@@ -4708,6 +4708,31 @@ def selftest():
          {'type_id': '4', 'local_language_id': '9', 'name': 'Poison'}])
     assert det == {1: ['씨앗포켓몬', 'Seed Pokémon', ['풀', 'Poison'], ['Grass', 'Poison'], 7, 69, '새 설명', 'A seed'],
                    10001: ['', '', [], [], 9, 1, '', '']}, det  # 다른 모습: 제 키·몸무게, 분류·설명 없음
+    # 도감 상세 파일: DETAIL_DAYS 일 지나면 다시 받고, 받기 실패면 옛 파일 그대로(2026-12-11 — 9세대 설명이 옛 파일에서 영어였다)
+    dd, det0, fetch0 = tempfile.mkdtemp(), _pokedata.DETAIL, _pokedata._fetch_detail
+    try:
+        _pokedata.DETAIL = f'{dd}/d.json'
+        with open(_pokedata.DETAIL, 'w') as f:
+            json.dump({'10001': []}, f)
+        old = os.path.getmtime(_pokedata.DETAIL)
+        calls = []
+        _pokedata._fetch_detail = lambda: calls.append(1) or {'10001': ['new']}
+        _pokedata.ensure_detail(now=old + 86400)
+        assert calls == []  # 하루 — 그대로
+        _pokedata.ensure_detail(now=old + _pokedata.DETAIL_DAYS * 86400)
+        assert calls == [1] and json.load(open(_pokedata.DETAIL)) == {'10001': ['new']}
+        def boom():
+            raise OSError('offline')
+        _pokedata._fetch_detail = boom
+        assert _pokedata.ensure_detail(force=True) == _pokedata.DETAIL and json.load(open(_pokedata.DETAIL)) == {'10001': ['new']}
+        os.remove(_pokedata.DETAIL)
+        try:
+            _pokedata.ensure_detail()
+            raise AssertionError('파일이 없으면 오류를 올려야 한다')
+        except OSError:
+            pass
+    finally:
+        _pokedata.DETAIL, _pokedata._fetch_detail = det0, fetch0
     # 동료 반응: needs 방치 > needs > 진화 가능 > 슈퍼볼 소식 > 최근 completed > 풀숲, 잠든 세션의 needs 는 무시
     sd = tempfile.mkdtemp()
     now = 2_000_000_000.0
