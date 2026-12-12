@@ -44,7 +44,7 @@
   연구는 그 모습 도감에 따로(만들기 1 · 배틀 승리). 메가 지가르데는 도트 그림이 없어 HOME 그림(_pokedata._fetch).
 - 모습 바꾸기(ALT_FORMS — 데오키시스·쉐이미·기라티나·로토무·메로엣타·지가르데·영물폼·후파·자시안/자마젠타·디아루가/펄기아 오리진, SPECIALS 의 'alt'):
   도구(그라시데아꽃 등)로 바꾸고, 같은 도구 하나를 더 쓰면 기본 모습으로 되돌린다(로토무는 가전끼리 바로).
-- 연구 레벨: 종마다 잡기 RESEARCH_CATCH(전설·환상·진화로만 얻는 종 1 — 진화해서 얻어도 잡기) · 진화 1(진화형이 있으면) · 배틀 승리 RESEARCH_WIN 을 채우면 도감 ★ 와
+- 연구 레벨: 종마다 잡기 RESEARCH_CATCH(진화 전 단계가 없는 일반 종만 — 진화형(세대 무관)·전설·환상은 1, 포획·부화·진화로 얻으면 모두 잡기) · 진화 1(진화형이 있으면) · 배틀 승리 RESEARCH_WIN 을 채우면 도감 ★ 와
   RESEARCH_PRIZE(research_bump). 우두머리: 탐색의 ALPHA_RATE 로 붉은 눈의 큰 개체 — 포획률 절반, 볼 ALPHA_TRIES 번 안에 못 잡으면
   도망, 잡으면 개체값 최소 ALPHA_IV · 배틀 능력치 ×ALPHA_BOOST(alpha_x) · 박사에게·정리로 안 보낸다.
 - 레이드(체육관 왼쪽 열 맨 위, 탐색 RAID_COST — 전설 레이드는 하루 첫 도전 무료(raid_cost) · HP ×RAID_HP · 개체값 15 · 그 세대 8관 레벨 +2 · 모든 세대 팀):
@@ -742,8 +742,8 @@ def load(root=ROOT):
         if g < GENS and not gen_done(st, g) and wild_left(st, g) and g not in told:
             told.append(g)
             tell(st, 'genwait', f'{g}|{len(wild_left(st, g))}')
-    for n in st['caught']:  # 2026-11-09 전에 진화로 얻은 종은 잡기 0 — 1로 맞추고, 과제를 다 채웠으면 지금 연구 완료(상·메가스톤)
-        if n in DEX and not wild_ok(n):
+    for n in st['caught']:  # 잡기 목표가 1인 종(진화형·전설·환상)을 가졌으면 잡기 1 — 진화로 얻은 옛 저장(2026-11-09 전)이나
+        if n in DEX and research_goals(n)['c'] == 1:  # 앞 세대 진화형이 5였던 때(2026-12-12 전)도, 과제를 다 채웠으면 지금 연구 완료
             r = st['research'].setdefault(str(n), {})
             r['c'] = max(1, r.get('c', 0))
             research_award(st, n)
@@ -1377,8 +1377,10 @@ def research_goals(n):
     특수 모습은 그 모습의 도감에 따로 {'m': 만들기 1, 'w': 배틀 승리}(2026-10-30)."""
     if n in SPECIALS:
         return {'m': 1, 'w': RESEARCH_WIN}
-    # 잡기: 전설·환상과 진화로만 얻는 종(야생에 안 나옴)은 1 — 5로 두면 진화형은 연구를 못 끝내 메가스톤도 못 얻었다(2026-11-09)
-    return {'c': 1 if DEX[n][5] or not wild_ok(n) else RESEARCH_CATCH, 'e': 1 if n in CHILDREN else 0, 'w': RESEARCH_WIN}
+    # 잡기: 진화 전 단계가 없는 일반 종만 RESEARCH_CATCH, 진화형·전설·환상은 1(진화해서 얻어도 잡기 — _evolve).
+    # 진화형을 '야생에 나오나'로 나눴더니 앞 세대에서 진화하는 종(핫삼·블래키·해피너스 … 70종)이 5로 남았다 — 야생엔
+    # 1/10 로만 나와 사실상 못 끝냈다(2026-12-12 사용자: 진화형은 세대와 상관없이 같은 기준).
+    return {'c': 1 if DEX[n][5] or DEX[n][3] else RESEARCH_CATCH, 'e': 1 if n in CHILDREN else 0, 'w': RESEARCH_WIN}
 
 
 def research_done(st, n):
@@ -4323,6 +4325,11 @@ def selftest():
     assert set(pool[:5]) <= {1, 4, 7, 25, 133}, pool[:5]
     assert pool[-5:] and all(DEX[n][5] for n in pool[-5:]) and pool[-1] == 151  # 마지막은 환상 뮤
     assert 2 not in pool and 25 in pool  # 이상해풀은 진화로만, 피카츄는 진화 전(피츄)이 2세대라 야생에서
+    # 연구 잡기 목표: 진화형은 세대와 상관없이 1(핫삼·블래키·이상해풀), 진화 전 단계 없는 일반 종 5, 전설 1(2026-12-12)
+    assert [research_goals(n)['c'] for n in (212, 197, 2, 123, 1, 150)] == [1, 1, 1, RESEARCH_CATCH, RESEARCH_CATCH, 1]
+    rr = tempfile.mkdtemp()  # 옛 저장: 진화로 얻은 핫삼이 잡기 1·승리 3 — 불러오면 바로 연구 완료
+    save({**new_state(), 'caught': [212], 'research': {'212': {'c': 1, 'w': RESEARCH_WIN}}}, rr)
+    assert 212 in load(rr)['researched']
     assert tickets(st, t) == 1
     rng = random.Random(7)
     n, k = explore(st, t, rng)
