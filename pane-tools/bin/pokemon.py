@@ -44,7 +44,8 @@
   연구는 그 모습 도감에 따로(만들기 1 · 배틀 승리). 메가 지가르데는 도트 그림이 없어 HOME 그림(_pokedata._fetch).
 - 모습 바꾸기(ALT_FORMS — 데오키시스·쉐이미·기라티나·로토무·메로엣타·지가르데·영물폼·후파·자시안/자마젠타·디아루가/펄기아 오리진, SPECIALS 의 'alt'):
   도구(그라시데아꽃 등)로 바꾸고, 같은 도구 하나를 더 쓰면 기본 모습으로 되돌린다(로토무는 가전끼리 바로).
-- 연구 레벨: 종마다 잡기 RESEARCH_CATCH(진화 전 단계가 없는 일반 종만 — 진화형(세대 무관)·전설·환상은 1, 포획·부화·진화로 얻으면 모두 잡기) · 진화 1(진화형이 있으면) · 배틀 승리 RESEARCH_WIN 을 채우면 도감 ★ 와
+- 연구 레벨: 종마다 (잡기, 배틀 승리) — 일반 기본형 RESEARCH_CATCH·RESEARCH_WIN, 진화형(세대 무관) EVOLVED_RESEARCH, 전설 LEGEND_RESEARCH,
+  환상 MYTH_RESEARCH(포획·부화·진화로 얻으면 모두 잡기) · 진화 1(진화형이 있으면)을 채우면 도감 ★ 와
   RESEARCH_PRIZE(research_bump). 우두머리: 탐색의 ALPHA_RATE 로 붉은 눈의 큰 개체 — 포획률 절반, 볼 ALPHA_TRIES 번 안에 못 잡으면
   도망, 잡으면 개체값 최소 ALPHA_IV · 배틀 능력치 ×ALPHA_BOOST(alpha_x) · 박사에게·정리로 안 보낸다.
 - 레이드(체육관 왼쪽 열 맨 위, 탐색 RAID_COST — 전설 레이드는 하루 첫 도전 무료(raid_cost) · HP ×RAID_HP · 개체값 15 · 그 세대 8관 레벨 +2 · 모든 세대 팀):
@@ -133,7 +134,8 @@ TOWER_BP = (10, 5)  # 배틀 타워 10연승마다 BP 5 — [교환]에서 모�
 # 레벨 TOWER_LV0 + 단계 × TOWER_LV_STEP(상한 없이 — 다 키운 팀도 언젠가 진다), 개체값 6 + 단계(15까지). 7번째·49번째는 강한 상대.
 TOWER_SIZE, TOWER_COST, TOWER_LV0, TOWER_LV_STEP = 3, 2, 45, 6  # 2026-11-04 측정: 기대 연승 다 키운 팀 58 · Lv79 사용자 팀 44 · Lv60 팀 27
 TOWER_PRIZES = [(7, [('egg', 1), ('cap', 2)]), (21, [('egg', 1), ('gcap', 1)]), (49, [('egg', 1), ('candy', 1)])]  # n 연승마다 — 21 금색 병뚜껑 1 · 49 이상한사탕 1(2026-12-07 사용자, 49 의 금색 2개는 뺌) — 알 종류는 EGG_TIER_W[n](2026-12-07 사용자 — 전엔 볼) · 은색 7개 ≈ 금색 1개, 개체값 6칸이라 둘씩
-RESEARCH_CATCH, RESEARCH_WIN, RESEARCH_PRIZE = 5, 3, ('super', 2)  # 연구: 잡기 5(전설·환상 1) · 진화 1(진화형이 있으면) · 배틀 승리 3
+RESEARCH_CATCH, RESEARCH_WIN, RESEARCH_PRIZE = 5, 3, ('super', 2)  # 연구(일반 기본형): 잡기 5 · 진화 1(진화형이 있으면) · 배틀 승리 3
+EVOLVED_RESEARCH, LEGEND_RESEARCH, MYTH_RESEARCH = (2, 3), (3, 5), (2, 10)  # (잡기, 배틀 승리) — 진화형·전설·환상(2026-12-12 사용자)
 IV_FLOOR = 10  # 알·전설·환상은 개체값이 최소 이만큼(포켓몬고처럼)
 # 이전 세대 탐색에서 전설·환상 한 종이 나올 몫 — 후보 수와 상관없이 같게(2026-11-09 사용자). 처음엔 가중치(다른 종의 10배)라
 # 1세대처럼 후보가 몇십 종일 때는 섞기 탐색 넷 중 하나가 같은 전설이었다(파이어가 잡은 뒤에도 연달아). 값은 그 10배가 8세대에서
@@ -742,8 +744,8 @@ def load(root=ROOT):
         if g < GENS and not gen_done(st, g) and wild_left(st, g) and g not in told:
             told.append(g)
             tell(st, 'genwait', f'{g}|{len(wild_left(st, g))}')
-    for n in st['caught']:  # 잡기 목표가 1인 종(진화형·전설·환상)을 가졌으면 잡기 1 — 진화로 얻은 옛 저장(2026-11-09 전)이나
-        if n in DEX and research_goals(n)['c'] == 1:  # 앞 세대 진화형이 5였던 때(2026-12-12 전)도, 과제를 다 채웠으면 지금 연구 완료
+    for n in st['caught']:  # 얻은 종은 잡기 최소 1 — 진화로 얻어도 0이던 옛 저장(2026-11-09 전). 기준이 바뀌어
+        if n in DEX:  # 과제를 다 채운 종(2026-12-12 앞 세대 진화형 등)은 여기서 바로 연구 완료
             r = st['research'].setdefault(str(n), {})
             r['c'] = max(1, r.get('c', 0))
             research_award(st, n)
@@ -1377,14 +1379,17 @@ def research_goals(n):
     특수 모습은 그 모습의 도감에 따로 {'m': 만들기 1, 'w': 배틀 승리}(2026-10-30)."""
     if n in SPECIALS:
         return {'m': 1, 'w': RESEARCH_WIN}
-    # 잡기: 진화 전 단계가 없는 일반 종만 RESEARCH_CATCH, 진화형·전설·환상은 1(진화해서 얻어도 잡기 — _evolve).
-    # 진화형을 '야생에 나오나'로 나눴더니 앞 세대에서 진화하는 종(핫삼·블래키·해피너스 … 70종)이 5로 남았다 — 야생엔
-    # 1/10 로만 나와 사실상 못 끝냈다(2026-12-12 사용자: 진화형은 세대와 상관없이 같은 기준).
-    return {'c': 1 if DEX[n][5] or DEX[n][3] else RESEARCH_CATCH, 'e': 1 if n in CHILDREN else 0, 'w': RESEARCH_WIN}
+    # (잡기, 배틀 승리): 환상 > 전설 > 진화형(세대 무관 — 진화해서 얻어도 잡기, _evolve) > 일반 기본형(2026-12-12 사용자).
+    # 진화형을 '야생에 나오나'로 나눴더니 앞 세대에서 진화하는 70종(핫삼 …)이 5로 남아 못 끝냈고, 1로 하니 진화 한 번이면 끝이라 2.
+    c, w = (MYTH_RESEARCH if DEX[n][5] == 2 else LEGEND_RESEARCH if DEX[n][5] else EVOLVED_RESEARCH if DEX[n][3]
+            else (RESEARCH_CATCH, RESEARCH_WIN))
+    return {'c': c, 'e': 1 if n in CHILDREN else 0, 'w': w}
 
 
 def research_done(st, n):
     r = st.get('research', {}).get(str(n), {})
+    if n in st.get('researched', []):  # 한 번 끝낸 연구는 기준이 올라가도(2026-12-12) ★ 그대로
+        return True
     return (n in DEX or n in SPECIALS) and all(r.get(k, 0) >= v for k, v in research_goals(n).items())
 
 
@@ -4326,10 +4331,12 @@ def selftest():
     assert pool[-5:] and all(DEX[n][5] for n in pool[-5:]) and pool[-1] == 151  # 마지막은 환상 뮤
     assert 2 not in pool and 25 in pool  # 이상해풀은 진화로만, 피카츄는 진화 전(피츄)이 2세대라 야생에서
     # 연구 잡기 목표: 진화형은 세대와 상관없이 1(핫삼·블래키·이상해풀), 진화 전 단계 없는 일반 종 5, 전설 1(2026-12-12)
-    assert [research_goals(n)['c'] for n in (212, 197, 2, 123, 1, 150)] == [1, 1, 1, RESEARCH_CATCH, RESEARCH_CATCH, 1]
-    rr = tempfile.mkdtemp()  # 옛 저장: 진화로 얻은 핫삼이 잡기 1·승리 3 — 불러오면 바로 연구 완료
-    save({**new_state(), 'caught': [212], 'research': {'212': {'c': 1, 'w': RESEARCH_WIN}}}, rr)
-    assert 212 in load(rr)['researched']
+    gw = [(research_goals(n)['c'], research_goals(n)['w']) for n in (212, 2, 123, 150, 151, 791)]  # 핫삼·이상해풀·스라크·뮤츠·뮤·솔가레오
+    assert gw == [EVOLVED_RESEARCH, EVOLVED_RESEARCH, (5, 3), LEGEND_RESEARCH, MYTH_RESEARCH, LEGEND_RESEARCH], gw
+    rr = tempfile.mkdtemp()  # 옛 저장: 핫삼이 잡기 2·승리 3 — 불러오면 바로 연구 완료, 옛 기준으로 끝낸 뮤츠(잡기 1)는 ★ 그대로
+    save({**new_state(), 'caught': [212, 150], 'researched': [150], 'research': {'212': {'c': 2, 'w': 3}, '150': {'c': 1, 'w': 3}}}, rr)
+    lr = load(rr)
+    assert 212 in lr['researched'] and research_done(lr, 150) and research_text(lr, 150).startswith('★')
     assert tickets(st, t) == 1
     rng = random.Random(7)
     n, k = explore(st, t, rng)
@@ -5127,7 +5134,7 @@ def selftest():
                  {'id': 644, 'xp': 0, 'iv': [1] * 6}, {'id': 644, 'xp': 0, 'iv': [15] * 6}, {'id': 643, 'xp': 0, 'iv': [2] * 6}]
     fu['partner'], fu['team'] = 4, [1, 3]
     assert change_options(fu, 1)[0][2] is False and L('연구', 'research') in change_options(fu, 1)[0][3]  # 큐레무 연구를 마쳐야(2026-11-12)
-    for key in 'c' + 'www':  # 큐레무 연구를 끝내면 유전자쐐기 — 합체 모습마다 하나(2026-11-12)
+    for key in 'c' * research_goals(646)['c'] + 'w' * research_goals(646)['w']:  # 큐레무 연구를 끝내면 유전자쐐기 — 합체 모습마다 하나(2026-11-12)
         research_bump(fu, 646, key)
     assert fu['items'] == {'stone:10022': 1, 'stone:10023': 1} and [k for k, _ in bag_items(fu)] == ['stone:10022', 'stone:10023']
     assert fuse_options(fu, 0) == [] and fuse_options(fu, 1) == [(10022, 2)]  # 레시라무(4)는 동료라 못 쓰고, 재료는 팀 밖·개체값 낮은 것
@@ -5183,7 +5190,7 @@ def selftest():
         assert 6 in r1['researched'] and r1['items'] == {} and r1[RESEARCH_PRIZE[0]] == new_state()[RESEARCH_PRIZE[0]] + RESEARCH_PRIZE[1]
         assert item_name('stone:10196') == L(f'다이수프({name(10196)})', f'Max Soup ({name(10196)})')
         mw = new_state()
-        for key in 'c' + 'www' + 'c' * RESEARCH_CATCH:
+        for key in 'c' * research_goals(800)['c'] + 'w' * research_goals(800)['w']:
             research_bump(mw, 800, key)
         assert mw['items'] == {'stone:10157': 1}  # 네크로즈마 — 울트라네크로Z 하나
         assert change(mg, 0, 0) is None  # 6세대가 아직 안 열렸다
@@ -5202,7 +5209,7 @@ def selftest():
         raid_state(pr)
         pr['wild'] = {'id': 383, 'balls': RAID_BALLS, 'raid': True}
         assert throw(pr, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught' and pr['items'] == {}
-        for key in 'www':
+        for key in 'c' * (research_goals(383)['c'] - 1) + 'w' * research_goals(383)['w']:  # 레이드에서 한 번 잡았다
             research_bump(pr, 383, key)
         assert pr['items'] == {'stone:10078': 1}
         assert item_name('stone:10078') == L('주홍구슬', 'Red Orb') and item_name('soup') == L('다이수프', 'Max Soup')
@@ -5232,7 +5239,7 @@ def selftest():
         SPECIALS.update(real_sp)
     # 연구: 잡기 5 · 진화 1 · 배틀 승리 3 을 다 채우면 ★ 와 슈퍼볼 2 — 한 번만
     rs = new_state()
-    assert research_goals(1) == {'c': 5, 'e': 1, 'w': 3} and research_goals(150) == {'c': 1, 'e': 0, 'w': 3}
+    assert research_goals(1) == {'c': 5, 'e': 1, 'w': 3} and research_goals(150) == {'c': 3, 'e': 0, 'w': 5}
     for key in 'ccccce' + 'ww':
         research_bump(rs, 1, key)
     assert not research_done(rs, 1) and rs['super'] == 0 and '2/3' in research_text(rs, 1)
@@ -5244,14 +5251,14 @@ def selftest():
     lr2 = tempfile.mkdtemp()
     save({**new_state(), 'research': {}, 'box': [{'id': 1, 'xp': 0}, {'id': 1, 'xp': 0}]}, lr2)
     assert load(lr2)['research'] == {'1': {'c': 2}}  # 옛 가방은 마릿수를 잡은 횟수로(상 없이)
-    # 진화로만 얻는 종(리자몽)의 연구 — 잡기 목표 1, 진화해서 얻으면 잡기로 센다, 옛 저장은 불러올 때 맞춰 바로 완료
-    assert research_goals(6)['c'] == 1 and research_goals(4)['c'] == RESEARCH_CATCH and research_goals(150)['c'] == 1
+    # 진화형(리자몽)의 연구 — 잡기 목표 2, 진화해서 얻으면 잡기로 센다, 옛 저장은 불러올 때 잡기 최소 1·다 채웠으면 바로 완료
+    assert research_goals(6)['c'] == 2 and research_goals(4)['c'] == RESEARCH_CATCH and research_goals(150)['c'] == 3
     rz = unlock({**new_state(), 'box': [{'id': 5, 'xp': 0, 'iv': [0] * 6}], 'partner': 0, 'candy': 1}, 2)
     assert use_candy(rz, 0, i=0) == 6 and rz['research']['6']['c'] == 1
     rl = tempfile.mkdtemp()
-    save({**new_state(), 'caught': [4, 5, 6], 'research': {'4': {'c': 1}, '6': {'w': 3}}, 'box': [{'id': 6, 'xp': 0}]}, rl)
+    save({**new_state(), 'caught': [4, 5, 6], 'research': {'4': {'c': 1}, '6': {'c': 2, 'w': 3}}, 'box': [{'id': 6, 'xp': 0}]}, rl)
     lz = load(rl)
-    assert lz['research']['6']['c'] == 1 and 6 in lz['researched'] and 5 not in lz['researched']
+    assert lz['research']['5']['c'] == 1 and 6 in lz['researched'] and 5 not in lz['researched']
     assert any(k.startswith('stone:') for k in lz.get('items', {})) or not SPECIALS  # 메가리자몽나이트
     # 우두머리: 볼 3번 안에 못 잡으면 보유 볼이 남아도 도망
     al = new_state()
