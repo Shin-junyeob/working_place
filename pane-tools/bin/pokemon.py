@@ -1464,7 +1464,8 @@ def raid_done(st):
 
 
 def raid_release(st):
-    """이긴 레이드 보스를 포획 기회로 — 다른 야생과 만나는 중이면 그게 끝날 때까지 기다린다."""
+    """이긴 레이드 보스를 포획 기회로 — 다른 야생과 만나는 중이면 그게 끝날 때까지 기다린다. 내줬으면 True — 부른 쪽이 저장한다
+    (안 하면 다음에 파일을 다시 읽을 때 보스가 사라져, '앗! 야생'만 보이고 눌러도 안 열렸다 — 2026-12-13)."""
     r = st.get('raid')
     wk = r and (r.get('late') or (r['week'] if r.get('pending') else None))
     if wk and not st['wild']:
@@ -1476,6 +1477,8 @@ def raid_release(st):
             del r['late']
         else:
             r['pending'] = False
+        return True
+    return False
 
 
 def week_key(now=None):
@@ -2917,9 +2920,9 @@ def main(scr):
         fresh = not st.get('reward_since') or st.get('super_earned') is None
         extra0 = st.get('extra', 0)
         got, born = reward(st), hatch(st, t)
-        raid_release(st)
+        released = raid_release(st)
         badges = check_badges(st)
-        if got or born or badges or fresh:
+        if got or born or badges or fresh or released:
             save(st)
         if born:
             msg = L('알이 부화했다! ', 'Eggs hatched! ') + ', '.join(('✨' if sh else '') + name(n) for n, sh in born)
@@ -5304,7 +5307,7 @@ def selftest():
     rp = {**new_state(), 'raid': {'week': '2026-W40', 'won': True, 'done': False, 'pending': True}, 'wild': {'id': 19, 'balls': BALLS}}
     raid_state(rp)
     rp['wild'] = None
-    raid_release(rp)
+    assert raid_release(rp) and not raid_release(rp)  # 내줬으면 True(저장해야) — 한 번만
     assert rp['wild']['raid'] and rp['wild']['id'] == raid_boss(rp, '2026-W40')[1] and 'late' not in rp['raid'] and not rp['raid']['done']
     # 전설 레이드는 매일 바뀐다(2026-11-12) — 같은 날은 같은 보스, 날이 바뀌면 새 기록
     dl = unlock(new_state(), 9)
