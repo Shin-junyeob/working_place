@@ -40,7 +40,7 @@ New modes are one file: drop a curses program at `pane-tools/bin/<name>.py` and 
 
 ## Pokémon
 
-Tokens you spend in Claude Code turn into encounters. Fill the Pokédex generation by generation (1–9); the next generation opens when you complete its Pokédex, **or** beat its Elite Four and Champion and catch every species of it that appears in the wild — legendaries and mythicals included (evolution-only species can wait: evolving is just as fast later, while a passed generation's legendaries hardly ever show up again). The grass shows the newest open generation; species left in older generations are still yours to finish through evolution.
+Tokens you spend in Claude Code turn into encounters — the main conversation's and its subagents' and workflow agents' alike, counted as each one's context grows. Fill the Pokédex generation by generation (1–9); the next generation opens when you complete its Pokédex, **or** beat its Elite Four and Champion and catch every species of it that appears in the wild — legendaries and mythicals included (evolution-only species can wait: evolving is just as fast later, while a passed generation's legendaries hardly ever show up again). The grass shows the newest open generation; species left in older generations are still yours to finish through evolution.
 
 ![Pokémon screen with showcased medals and badges](docs/images/pokemon.png)
 
