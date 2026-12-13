@@ -1,3 +1,4 @@
+<!-- 지도: 완료 = 머지하고 반영까지, 다시 켤 필요가 있는지 말한다 | 작업은 워크트리에서 PR, 살아 있는 트리는 `git switch -C main origin/main`(pull 금지) | 로컬 수치 필터가 있는 PC는 그 수치를 커밋하지 않고, 시험은 저장소 수치 사본으로 | 화면은 가상 터미널(24×62)로 직접 확인한다 -->
 # working_place — 작업 방식
 
 Claude Code mods 저장소(`pane-tools`: `/mods` 허브·피드·메모·테트리스·포켓몬, `long-run-watch`). 기능·조작·규칙 설명은 `README.md`, 남은 확인 거리는 `docs/todo.md`.
