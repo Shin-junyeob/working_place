@@ -161,11 +161,23 @@ let gained: number | undefined
 export function grow(prev: number | undefined, now: number | undefined): number {
   return prev !== undefined && now !== undefined && now > prev ? now - prev : 0
 }
+// 서브에이전트(Agent 도구·워크플로) 몫 — 메인 컨텍스트에 안 들어와 0으로 세던 것(서브에이전트를 많이 쓰는 세션에서 메인의 2배 넘게 빠졌다,
+// 2026-12-13 사용자: 그대로 더한다). 메인과 같은 기준: 그 에이전트의 요청 입력이 직전 요청보다 늘어난 만큼, 첫 요청은 기준으로만.
+type StepUsage = { input_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
+export function agentGrow(last: Map<string, number>, id: string, u: StepUsage): number {
+  const now = u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens
+  const add = grow(last.get(id), now)
+  last.set(id, now) // ponytail: 끝난 에이전트도 남는다 — 세션 하나에 수백 개라 그대로 둔다
+  return add
+}
+const agentIn = new Map<string, number>()
+let agentGain = 0
 async function writeUsage($: EngineInterface) {
   const u = await $.session.usage()
   const sid = await $.session.id()
   gained ??= ((await $.store.get(`gain:${sid}`)) as number | undefined) ?? 0
-  const add = grow(lastTokens, u.context.tokens)
+  const add = grow(lastTokens, u.context.tokens) + agentGain
+  agentGain = 0
   lastTokens = u.context.tokens ?? lastTokens
   if (add) {
     gained += add
@@ -221,6 +233,12 @@ export const register: Register = (on, options) => {
       void writeUsage($).catch(() => undefined)
     })
     return next(e)
+  })
+
+  on('turn.step', async function* ($, e, next) {
+    const r = yield* next(e)
+    if (e.agentId && r?.usage) agentGain += agentGrow(agentIn, e.agentId, r.usage) // 메인 루프는 writeUsage 가 컨텍스트로 센다
+    return r
   })
 
   on('command.run', { command: 'mods' }, async $ => ({ text: await openHub($, { ...o, ...(await prefs($)) }) }))

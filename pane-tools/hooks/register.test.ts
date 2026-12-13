@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { canReplace, grow, pending, plan, shipKind, shq } from './register'
+import { agentGrow, canReplace, grow, pending, plan, shipKind, shq } from './register'
 
 const INBOX = '/h/.claude/pane-tools/inbox/S1'
 
@@ -128,6 +128,14 @@ test('pokemon 경험치: 컨텍스트가 늘어난 만큼만 쌓고, 줄어든 �
   expect(grow(undefined, 5000)).toBe(0) // 불러온 직후 첫 값은 기준만
   expect(grow(5000, 8000)).toBe(3000)
   expect(grow(8000, 2000)).toBe(0)
+  // 서브에이전트: 에이전트마다 입력이 늘어난 만큼 — 첫 요청은 기준, 압축으로 줄면 0
+  const last = new Map<string, number>()
+  const u = (n: number) => ({ input_tokens: n, cache_read_input_tokens: 2 * n, cache_creation_input_tokens: 0 })
+  expect(agentGrow(last, 'a', u(1000))).toBe(0)
+  expect(agentGrow(last, 'a', u(1500))).toBe(1500)
+  expect(agentGrow(last, 'b', u(9000))).toBe(0)
+  expect(agentGrow(last, 'a', u(100))).toBe(0)
+  expect(agentGrow(last, 'a', u(400))).toBe(900)
   const { files, tick } = harness(on, {})
   const seq = [10000, 14000, 3000, 5000]
   on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: seq.shift() ?? 5000, window: 200000 }, rateLimits: [] } }) as never)
