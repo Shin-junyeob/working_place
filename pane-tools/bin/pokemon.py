@@ -1443,12 +1443,13 @@ def bag_items(st):
     return out
 
 
-def item_targets(st, key, query=''):
-    """그 아이템을 쓸 수 있는 포켓몬 [(가방 번호, 바꾸기 화면의 칸 번호들, 지금 쓸 수 있나, 못 쓰는 까닭)] — 레벨 높은 것부터.
+def item_targets(st, key, query='', g=0):
+    """그 아이템을 쓸 수 있는 포켓몬 [(가방 번호, 바꾸기 화면의 칸 번호들, 지금 쓸 수 있나, 못 쓰는 까닭)] — 레벨 높은 것부터,
+    g 세대만(0 전체). 이름으로 찾으면 세대와 상관없이 개체값 높은 것부터(2026-12-14 사용자 — 물약 쓸 때 세대별로 넘기고, 찾으면 좋은 개체부터).
     이상한사탕·물약은 진화할 수 있는 포켓몬(물약 몫은 화면·쓸 때 센다), 그 밖엔 change_options 에 그 아이템 칸이 있는 포켓몬(합체는 합체 상대가 가방에 있는 기본 포켓몬)."""
     out, q = [], query.lower()
     top = opened_gen(st) if key in ('candy', 'potion') else 0  # 한 번만 — 포켓몬마다 다시 세면 1,040마리에 3.8초, 키마다 렉(2026-12-11 사용자)
-    for i in bag_order(st, None, 1):
+    for i in bag_order(st, None, 2) if q else bag_order(st, g or None, 1):
         m = st['box'][i]
         if q not in name(m['id']).lower():  # 이름 찾기
             continue
@@ -2999,7 +3000,7 @@ def main(scr):
     gsel, rec, battle_now, wr_cache, confirm = None, None, None, {}, None
     rkind, gkeep = 'M', (0, 0)  # 레이드 목록 화면의 레이드 · 들어오기 전 체육관 화면 자리(왼쪽 줄, 오른쪽 칸)
     chg = None  # 변신 화면이 다루는 가방 번호
-    ukey, chg_from, chg_only = None, 'bag', []  # 가방에서 고른 아이템 · 바꾸기 화면에서 돌아갈 곳
+    ukey, chg_from, chg_only, ug = None, 'bag', [], 0  # ug: 물약·사탕 대상 목록의 세대 쪽(0 전체)  # 가방에서 고른 아이템 · 바꾸기 화면에서 돌아갈 곳
     ball_pick = None  # 만남 화면에서 고른 볼(던지기 전까지는 고르기만)
     bag_sel, use_sel, cap_n = 0, 0, 1  # 가방·사용 화면에서 들어가기 전에 고르던 줄(돌아오면 그 줄로) · 은색 병뚜껑 쓸 개수
     pslot, query, pick_sort = 0, '', 1  # 팀 칸 고르기: 몇 번째 자리 · 이름 찾기 · 정렬(처음은 레벨순)
@@ -3277,9 +3278,11 @@ def main(scr):
             x = button(h - 1, 1, L('품기', 'incubate'), 'use_sel')
             button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'use':  # 가방 → 아이템 → 쓸 포켓몬(F 이름 찾기 — 자리 고르기와 같게, 2026-11-06 사용자)
-            rows, pt = item_targets(st, ukey, query), potion(st, t)
-            put(scr, 1, 1, msg or item_name(ukey) + (f' {fmt_tok(pt)}' if ukey == 'potion' else '') + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
-                                                    L(f' — 누구에게 쓸까 · F 찾기{f" ({query})" if query else ""} · Enter', f' — use on whom? · F find{f" ({query})" if query else ""} · Enter')),
+            rows, pt = item_targets(st, ukey, query, ug), potion(st, t)
+            pages = ukey in ('candy', 'potion')  # 진화 아이템은 ←→ 로 세대 쪽(2026-12-14 사용자)
+            page = '' if not pages or query else ' ' + (L('◀ 전체 ▶', '◀ All ▶') if not ug else L(f'◀ {ug}세대 ▶', f'◀ Gen {ug} ▶'))
+            put(scr, 1, 1, msg or item_name(ukey) + (f' {fmt_tok(pt)}' if ukey == 'potion' else '') + page + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
+                                                    L(f' — 누구에게 · F 찾기{f" ({query})" if query else ""}{" · ←→ 세대" if pages else ""}', f' — on whom? · F find{f" ({query})" if query else ""}{" · ←→ gen" if pages else ""}')),
                 curses.A_BOLD if searching else curses.A_DIM)
             body = h - 4
             sel = max(0, min(sel, len(rows) - 1))
@@ -4082,6 +4085,8 @@ def main(scr):
                 key = -1
             elif key == 9 and tm == 0:  # Tab — 박사에게 목록 정렬
                 act = 'sort'
+        if view == 'use' and ukey in ('candy', 'potion') and key in (curses.KEY_LEFT, curses.KEY_RIGHT):  # 세대 쪽 — 찾기는 지운다(도감처럼)
+            ug, top, sel, query, searching, confirm, key = (ug + (1 if key == curses.KEY_RIGHT else -1)) % (opened_gen(st) + 1), 0, 0, '', False, None, -1
         if view == 'dex' and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
             dg, top, sel = max(0, min(GENS + 1 + bool(SPECIALS), dg + (1 if key == curses.KEY_RIGHT else -1))), 0, 0  # 0 은 전체, 뒤의 두 쪽은 리전폼 · 특수 모습
             query, searching = '', False  # 찾기는 전체 쪽에만 — 쪽을 바꾸면 지운다
@@ -4247,7 +4252,7 @@ def main(scr):
             rows = bag_items(st)
             if 0 <= act[1] < len(rows):
                 bag_sel = act[1]  # 돌아오면 이 아이템에(2026-11-10 사용자 — 전엔 맨 위로 갔다)
-                view, ukey, sel, top, msg, confirm, query, searching = 'use', rows[act[1]][0], 0, 0, '', None, '', False
+                view, ukey, sel, top, msg, confirm, query, searching, ug = 'use', rows[act[1]][0], 0, 0, '', None, '', False, 0
                 focus = 'use_sel'  # 가방의 [돌아가기] 강조가 넘어와 Enter 가 나갈 것처럼 보였다(2026-11-06 사용자) — Enter 는 늘 쓰기
             act = None
         if isinstance(act, tuple) and act[0] == 'userow' and view == 'use' and ukey.startswith('egg:'):
@@ -4266,7 +4271,7 @@ def main(scr):
                         sel = max(0, min(bag_sel, len(bag_items(st)) - 1))  # 가방에서 고르던 줄로
             act = None
         if isinstance(act, tuple) and act[0] == 'userow' and view == 'use':
-            rows = item_targets(st, ukey, query)
+            rows = item_targets(st, ukey, query, ug)
             if 0 <= act[1] < len(rows):
                 i, ks, ok, why = rows[act[1]]
                 before = name(st['box'][i]['id'])
@@ -4754,6 +4759,9 @@ def selftest():
     assert {i for i, *_ in item_targets(bg, 'candy')} == {0, 1} == {i for i, *_ in item_targets(bg, 'potion')}  # 진화할 수 있는 피카츄·캐터피 — 큐레무·제크로무는 아니다
     assert [(i, len(ks)) for i, ks, ok, _ in item_targets(bg, 'cap') if i == 1] == [(1, 2)]  # 캐터피는 공·방 두 칸 — 바꾸기 화면에서 고른다
     assert [i for i, *_ in item_targets(bg, 'candy', name(10)[:2])] == [1] and item_targets(bg, 'cap', '없는이름') == []  # 이름 찾기
+    assert [i for i, *_ in item_targets(bg, 'potion', g=1)] == [i for i, *_ in item_targets(bg, 'potion') if gen(bg['box'][i]['id']) == 1]  # 세대 쪽
+    iv2 = {**bg, 'box': bg['box'] + [{'id': 10, 'xp': 0, 'iv': [15] * 6}, {'id': 10, 'xp': 0, 'iv': [0] * 6}]}
+    assert [sum(iv_of(iv2['box'][i])) for i, *_ in item_targets(iv2, 'potion', name(10)[:2], g=2)][:3:2] == [90, 0]  # 찾으면 세대 무시·개체값 높은 것부터
     assert [i for i, *_ in item_targets(bg, 'stone:10022')] == [2]
     assert use_candy(bg, 999, i=1) == 11 and bg['box'][1]['id'] == 11 and bg['candy'] == 0 and (bg['potion'], bg['potion_base']) == (0, 77)
     assert iv_text({'iv': [15] * 6}).endswith('(100%) ★') and iv_text({'iv': [0] * 6}).endswith('(0%)')
@@ -5773,7 +5781,7 @@ def selftest():
     assert not wild_left(gt, 1) and gen_short(gt, 1) == 1 and opened_gen(gt) == 1
     assert opened_gen({**new_state(), 'caught': [n for n in DEX if gen(n) == 1]}) == 2  # 100% 는 챔피언 없이도
     check_badges(gt, today='2026-12-14')
-    gt.update(news=[], reward_since='2026-12-14', super_earned=0)  # 허브 요약이 저장할 까닭을 genwait 하나로
+    gt.update(news=[], reward_since='9999-12-31', super_earned=0)  # 허브 요약이 저장할 까닭을 genwait 하나로 — 실제 ships/ 기록(그날 push)이 일한 보상으로 끼지 않게
     gr = tempfile.mkdtemp()
     save(gt, gr)
     summary(gr)  # 허브가 알리고 저장한다 — 저장 안 하면 불러올 때마다 또 알렸다
