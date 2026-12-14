@@ -21,7 +21,7 @@
 - 볼 네 가지: 몬스터볼 · 슈퍼볼(1.5배) · 하이퍼볼(2배) · 마스터볼(반드시 잡힘). 전설·환상은 하이퍼볼·마스터볼로만
   잡힌다(다른 볼은 쓰지 않고 알려만 준다). 마스터볼은 세대마다 두 개 — 8관 지방 정복과 사천왕·챔피언 첫 승리.
   체육관은 처음 이길 때마다 이상한사탕 1개(2026-12-07 사용자 — 전엔 하이퍼볼). [교환] → [몬스터볼]에서 볼을 위 단계로 바꾼다(TRADES — 몬스터볼 5 → 슈퍼볼,
-  슈퍼볼 10 → 하이퍼볼, 하이퍼볼 5 → 마스터볼 · BP 2 → 슈퍼볼, BP 20 → 하이퍼볼).
+  슈퍼볼 10 → 하이퍼볼, 하이퍼볼 5 → 마스터볼 · BP 2 → 슈퍼볼, BP 20 → 하이퍼볼). 칸은 이번 회차에 던진 볼로 열린다(TRADE_UNLOCK · trade_lock).
 - 일한 보상 — 그날 push·PR 병합·배포가 든 completed 가 하나라도 있으면 탐색 +WORK_EXPLORES(하루 한 번, 기록은 feed.py 가 읽는
   ~/.claude/jobs 의 timeline), 주말이면 +WEEKEND_EXPLORES. 그런 날이 STREAK_DAYS 일 연속이면 탐색 +STREAK_BONUS 더 — 쉰 주말은
   연속을 끊지 않고, 일한 주말은 하루로 센다.
@@ -106,6 +106,8 @@ BOXED_WEIGHT = 0.1  # 지금 가방에 있는 종은 다른 종의 1/10 만 나�
 EVO_WILD_WEIGHT = 0.1  # 이전 세대 종에서 진화하는 종(에브이·블래키 등)도 1/10 — 주로 진화로 얻게(evo_wild)
 SHINY_RATE = 1 / 256
 # [교환] → [몬스터볼]: (낼 볼, 받을 볼, 개수) — 마스터볼까지 몬스터볼 500개(5×20×5). 전설은 하이퍼볼부터라 슈퍼볼→하이퍼볼이 비싸다(2026-10-28)
+TRADE_UNLOCK = {'super': ('balls', 200), 'hyper': ('super', 100), 'master': ('hyper', 20)}  # 받을 볼 → 그 칸을 여는 (던진 볼, 개수) — 이번 회차에서,
+# BP 상점도 같은 볼 칸을 따른다(2026-12-14 사용자). 기록이 없던 저장은 모두 열린 채로(load)
 TRADES = [('balls', 'super', 5), ('super', 'hyper', 10), ('hyper', 'master', 5), ('bp', 'super', 2), ('bp', 'hyper', 20)]  # 뒤 둘은 BP 상점(2026-12-09 사용자 — 쓸 곳 없이 쌓이던 타워 BP, 마스터볼은 안 판다) · 슈퍼볼 → 하이퍼볼 20 → 10(2026-12-09 사용자 — 타워가 볼을 안 줘 하이퍼볼 구할 곳이 없었다)
 BALL_BONUS = {'ball': 1.0, 'super': 1.5, 'hyper': 2.0}  # 마스터볼은 배율 없이 반드시 잡힌다(throw)
 SUPER_SESSIONS = 1  # 하루에 내보낸 일을 끝낸 세션이 이만큼이면 슈퍼볼 1개 — 세션 하나만 쓰는 PC도 받게(2026-10-21 3→1)
@@ -729,7 +731,7 @@ def total_tokens(root=ROOT):
 def new_state():
     return {'used': 0, 'box': [], 'partner': None, 'base': 0, 'seen': [], 'caught': [], 'wild': None, 'balls': 0,
             'super': 0, 'hyper': 0, 'master': 0, 'shiny': [], 'rewarded': [], 'reward_since': None, 'news': [],
-            'badges': {}, 'charms': [], 'evolved': 0, 'exchanged': 0, 'super_earned': None, 'eggs': [], 'showcase': [],
+            'badges': {}, 'charms': [], 'evolved': 0, 'exchanged': 0, 'thrown': {}, 'super_earned': None, 'eggs': [], 'showcase': [],
             'gym': {}, 'team': [], 'league': {}, 'weekly': None, 'candy': 0, 'forms': [], 'forms_seen': [],
             'research': {}, 'researched': [], 'raid': None, 'items': {}, 'specials': []}  # forms_boxed 는 load 가 처음 옮길 때 적는다
 
@@ -737,7 +739,8 @@ def new_state():
 def load(root=ROOT):
     try:
         with open(f'{root}/pokemon.json', encoding='utf-8') as f:
-            st = {**new_state(), **json.load(f)}
+            raw = json.load(f)
+            st = {**new_state(), **raw, **({} if 'thrown' in raw else {'thrown': dict(TRADE_UNLOCK.values())})}  # 던진 볼 기록 전(2026-12-14) 저장은 교환이 열린 채로
     except FileNotFoundError:
         return new_state()
     except (OSError, ValueError) as e:  # 깨졌거나 잠깐 못 읽음 — 빈 상태로 덮어쓰면 진행이 다 사라진다(2026-10-30)
@@ -935,6 +938,8 @@ def throw(st, t, rng=random, kind='ball'):
         w['balls'] -= 1
     else:
         st['balls'] -= 1
+    kk, th = 'balls' if kind == 'ball' else kind, st.setdefault('thrown', {})  # 교환 칸을 여는 기록(TRADE_UNLOCK) — 만날 때 받은 볼도 던진 몬스터볼
+    th[kk] = th.get(kk, 0) + 1
     if kind == 'master' or rng.random() < catch_chance(st, kind):
         return _caught(st, t, w, rng)
     if w.get('alpha'):  # 우두머리는 ALPHA_TRIES 번 안에 못 잡으면 도망
@@ -1000,10 +1005,17 @@ def _caught(st, t, w, rng):
     return 'caught'
 
 
+def trade_lock(st, k):
+    """TRADES[k] 가 잠겼으면 (던질 볼, 필요, 지금 던진 수), 열렸으면 None — TRADE_UNLOCK."""
+    need = TRADE_UNLOCK.get(TRADES[k][1])
+    have = need and st.get('thrown', {}).get(need[0], 0)
+    return (need[0], need[1], have) if need and have < need[1] else None
+
+
 def exchange(st, k):
-    """TRADES[k] 한 번 — 낼 볼 cost 개 → 받을 볼 1개. 바꿨으면 True. 하이퍼볼로 바꾸면 'hyper1' 훈장이 센다."""
+    """TRADES[k] 한 번 — 낼 볼 cost 개 → 받을 볼 1개. 바꿨으면 True(잠겼거나 모자라면 False). 하이퍼볼로 바꾸면 'hyper1' 훈장이 센다."""
     src, dst, cost = TRADES[k]
-    if st.get(src, 0) < cost:
+    if trade_lock(st, k) or st.get(src, 0) < cost:
         return False
     st[src] -= cost
     st[dst] += 1
@@ -3700,11 +3712,12 @@ def main(scr):
                 sel = max(0, min(sel, len(TRADES) - 1))
                 sel_n = len(TRADES)
                 for k, (src, dst, cost) in enumerate(TRADES):
-                    cur = tcol and k == sel
-                    text = fit(L(f'{ball_name(src, cost)[0]} → {ball_name(dst, 1)[0]} · 가진 {st.get(src, 0)}{"" if src == "bp" else "개"}',
-                                 f'{ball_name(src, cost)[1]} → {ball_name(dst, 1)[1]} · have {st.get(src, 0)}'), rw)
+                    cur, lk = tcol and k == sel, trade_lock(st, k)
+                    text = fit(L(f'{ball_name(src, cost)[0]} → {ball_name(dst, 1)[0]} · ', f'{ball_name(src, cost)[1]} → {ball_name(dst, 1)[1]} · ') +
+                               (L(f'잠김 {lk[2]}/{lk[1]}', f'locked {lk[2]}/{lk[1]}') if lk else
+                                L(f'가진 {st.get(src, 0)}{"" if src == "bp" else "개"}', f'have {st.get(src, 0)}')), rw)
                     btns.append((2 + k, rx, w - 1, ('swap', k)))
-                    put(scr, 2 + k, rx, text.ljust(rw) if cur else text, curses.A_REVERSE if cur else 0)
+                    put(scr, 2 + k, rx, text.ljust(rw) if cur else text, (curses.A_REVERSE if cur else 0) | (curses.A_DIM if lk else 0))
                 para(scr, 3 + len(TRADES), L(f'지금: 몬스터볼 {st["balls"]} · 슈퍼볼 {st["super"]} · 하이퍼볼 {st["hyper"]} · 마스터볼 {st["master"]} · BP {st.get("bp", 0)}',
                                              f'Now: Poké {st["balls"]} · Great {st["super"]} · Ultra {st["hyper"]} · Master {st["master"]} · BP {st.get("bp", 0)}'), rw + rx, curses.A_DIM, rx)
             button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
@@ -4097,11 +4110,11 @@ def main(scr):
             act = None
         if isinstance(act, tuple) and act[0] == 'swap':
             src, dst, cost = TRADES[act[1]]
-            ok = exchange(st, act[1])
+            lk, ok = trade_lock(st, act[1]), exchange(st, act[1])
             if ok:
                 save(st)
-            msg = L(f'{ball_name(src, cost)[0]}를 {ball_name(dst, 1)[0]}로 바꿨다! (지금 {st[dst]}개)',
-                    f'Swapped {ball_name(src, cost)[1]} for {ball_name(dst, 1)[1]}! (now {st[dst]})') if ok else \
+            msg = '' if lk else L(f'{ball_name(src, cost)[0]}를 {ball_name(dst, 1)[0]}로 바꿨다! (지금 {st[dst]}개)',  # 잠긴 칸은 '잠김 37/100' 으로 충분 — 안내문 없음(2026-12-14 사용자)
+                                  f'Swapped {ball_name(src, cost)[1]} for {ball_name(dst, 1)[1]}! (now {st[dst]})') if ok else \
                 L(f'{ball_name(src, cost)[0]}가 있어야 바꿀 수 있다 (지금 {st.get(src, 0)})', f'You need {ball_name(src, cost)[1]} (have {st.get(src, 0)})')
             act = None
         if act == 'badges' and view == 'main':  # 장식한 게 있으면 '장식 중'부터, 없으면 첫 분류(포획)부터
@@ -4389,6 +4402,12 @@ def selftest():
     save({**new_state(), 'caught': [212, 150], 'researched': [150], 'research': {'212': {'c': 2, 'w': 3}, '150': {'c': 1, 'w': 3}}}, rr)
     lr = load(rr)
     assert 212 in lr['researched'] and research_done(lr, 150) and research_text(lr, 150).startswith('★')
+    ob = tempfile.mkdtemp()  # 던진 볼 기록 전 저장(2026-12-14) — 교환 칸이 모두 열린 채로. 기록이 있는 저장은 그대로
+    with open(f'{ob}/pokemon.json', 'w', encoding='utf-8') as f:
+        json.dump({k: v for k, v in new_state().items() if k != 'thrown'}, f)
+    assert load(ob)['thrown'] == {'balls': 200, 'super': 100, 'hyper': 20} and all(trade_lock(load(ob), k) is None for k in range(len(TRADES)))
+    save({**new_state(), 'thrown': {'balls': 3}}, ob)
+    assert load(ob)['thrown'] == {'balls': 3} and trade_lock(load(ob), 0) == ('balls', 200, 3) and new_state()['thrown'] == {}
     assert tickets(st, t) == 1
     rng = random.Random(7)
     n, k = explore(st, t, rng)
@@ -4702,7 +4721,7 @@ def selftest():
     assert abs(catch_rate(143) - (0.35 + 0.35 * 25 / 255)) < 1e-9  # 잠만보 약 38%
     # 교환: 몬스터볼 5 → 슈퍼볼 · 슈퍼볼 10 → 하이퍼볼(훈장이 센다) · 하이퍼볼 5 → 마스터볼, 모자라면 그대로 — 마스터볼까지 몬스터볼 250개
     assert math.prod(c for _, _, c in TRADES[:3]) == 250
-    ex = new_state()
+    ex = {**new_state(), 'thrown': dict(TRADE_UNLOCK.values())}  # 칸이 다 열린 저장
     ex['balls'], ex['super'], ex['hyper'] = 12, 9, 4
     assert exchange(ex, 0) and (ex['balls'], ex['super']) == (7, 10) and exchange(ex, 1) and (ex['super'], ex['hyper']) == (0, 5)
     assert ex['exchanged'] == 1 and exchange(ex, 2) and (ex['hyper'], ex['master']) == (0, 1) and not exchange(ex, 2) and not exchange(ex, 1)
@@ -4710,6 +4729,16 @@ def selftest():
     assert not exchange(ex, 3) and not exchange(ex, 4)
     ex['bp'] = 21
     assert exchange(ex, 4) and (ex['bp'], ex['hyper']) == (1, 1) and not exchange(ex, 4) and not exchange(ex, 3)
+    # 칸 잠금(2026-12-14 사용자): 이번 회차에 던진 몬스터볼 200 → 슈퍼볼 칸(BP 슈퍼볼도) · 슈퍼볼 100 → 하이퍼볼 칸(BP 하이퍼볼도) · 하이퍼볼 20 → 마스터볼 칸
+    lk = {**new_state(), 'balls': 12, 'super': 20, 'hyper': 9, 'bp': 99}
+    assert [trade_lock(lk, k) for k in range(5)] == [('balls', 200, 0), ('super', 100, 0), ('hyper', 20, 0), ('balls', 200, 0), ('super', 100, 0)]
+    assert not any(exchange(lk, k) for k in range(5)) and (lk['balls'], lk['super'], lk['hyper'], lk['bp']) == (12, 20, 9, 99)
+    lk['thrown'] = {'balls': 200, 'super': 99, 'hyper': 20}
+    assert exchange(lk, 0) and exchange(lk, 3) and not exchange(lk, 1) and not exchange(lk, 4) and exchange(lk, 2) and lk['master'] == 1
+    lk['thrown']['super'] = 100
+    assert exchange(lk, 1) and exchange(lk, 4)
+    tc = {**new_state(), 'wild': {'id': 19, 'balls': 1}, 'balls': 1, 'super': 1}  # 던진 볼 세기 — 만날 때 받은 볼도 몬스터볼
+    assert [throw(tc, 0, r95), throw(tc, 0, r95), throw(tc, 0, r95, 'super')] == ['missed', 'missed', 'caught'] and tc['thrown'] == {'balls': 2, 'super': 1}
     ex['bp'] = 2
     assert exchange(ex, 3) and (ex['bp'], ex['super']) == (0, 1) and ball_name('bp', 20) == ('20 BP', '20 BP')
     # 슈퍼볼 보상: 내보낸 일(push·PR·배포)이 있는 날마다 1개(하루 1개), 켠 날 전은 주지 않는다
@@ -5481,7 +5510,7 @@ def selftest():
     # 환생 — 조건(rebirth_goals)을 다 채워야 · 동행만 데리고 · 남는 것(탐색·일한 보상·누적·회차)과 혜택
     rb2 = {**new_state(), 'box': [{'id': 25, 'xp': 5, 'iv': [15] * 6, 'nick': '번개', 'ribbons': ['champ1']}, {'id': 1, 'xp': 0}],
            'partner': 1, 'base': 100, 'team': [0, 1], 'used': 40, 'extra': 7, 'rewarded': ['2026-11-10'], 'badges': {'catch1': 'd'},
-           'gym': {'gym:1-0': 'd'}, 'tower': {'streak': 3, 'best': 99, 'run': False, 'seed': 0}, 'charms': [1], 'master': 3}
+           'gym': {'gym:1-0': 'd'}, 'tower': {'streak': 3, 'best': 99, 'run': False, 'seed': 0}, 'charms': [1], 'master': 3, 'thrown': {'balls': 500}}
     rb2['caught'], rb2['shiny'] = list(DEX), [25]
     rb2['forms'], rb2['specials'], rb2['rpts'], rb2['bp'] = list(FORMS), list(SPECIALS), {'10034': 40}, 15
     rb2['league'] = {str(g): 'd' for g in range(1, GENS + 1)}
@@ -5495,7 +5524,7 @@ def selftest():
     assert rb2['rebirth'] == 1 and len(rb2['box']) == 1 and rb2['box'][0]['nick'] == '번개' and rb2['box'][0]['companion']
     assert set(rb2['box'][0]['ribbons']) == {'champ1', 'rebirth'} and rb2['partner'] == 0 and rb2['base'] == 500 and rb2['team'] == [0]
     assert rb2['caught'] == [25] and rb2['badges'] == {} and rb2['gym'] == {} and rb2['league'] == {} and tower_state(rb2)['best'] == 0
-    assert rb2['charms'] == [] and (rb2['master'], rb2['hyper']) == (1, 5) and rb2['used'] == 40 and rb2['extra'] == 7 and rb2['rewarded'] == ['2026-11-10']
+    assert rb2['charms'] == [] and rb2['thrown'] == {} and (rb2['master'], rb2['hyper']) == (1, 5) and rb2['used'] == 40 and rb2['extra'] == 7 and rb2['rewarded'] == ['2026-11-10']
     assert rb2['runs'] == [{'start': '2026-10-19', 'end': '2026-12-24'}] and rb2['run']['start'] == '2026-12-24'
     assert rb2['life']['shiny'] == 1 and rb2['life']['legend'] == legends_caught({'caught': list(DEX)}) and rb2['news'][-1]['kind'] == 'rebirth'
     assert shiny_rate(rb2, 25) == SHINY_RATE * 2 and shiny_rate({**rb2, 'rebirth': 9}, 25) == SHINY_RATE * 2 ** REBIRTH_SHINY_CAP
