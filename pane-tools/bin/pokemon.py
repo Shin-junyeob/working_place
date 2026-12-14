@@ -986,7 +986,7 @@ def befriend(st, k):
 
 def wild_fight(st, rng=random):
     """야생과 동료의 일대일 자동 배틀(2026-12-14 사용자) — 야생은 막 잡은 그 종의 레벨(진화 단계 · 경험치 0)·개체값, 우두머리는 ALPHA_BOOST.
-    이기면 볼을 던질 수 있고(포획 확률은 그대로) 지면 야생은 도망친다(본 것은 남는다). (이겼나, 친밀도) ·
+    이기면 볼을 던질 수 있고(포획 확률은 그대로) 지면 야생은 도망친다(본 것은 남는다). (이겼나, 친밀도, 배틀 기록 — 화면이 한 줄씩) ·
     동료가 없거나 배틀 자료가 없거나 레이드 보스면 None — 배틀 없이 예전처럼 잡는다(막히지 않게)."""
     w, i = st['wild'], st['partner']
     if not BATTLE_DATA:
@@ -1001,10 +1001,23 @@ def wild_fight(st, rng=random):
         return None
     floor = max(IV_FLOOR if DEX[w['id']][5] else 0, ALPHA_IV if w.get('alpha') else 0)
     foe = (n, box_level({'id': n}), roll_iv(rng, floor)) + alpha_x(w)
-    won = _battle.battle(d, fighters(st, [(i, m['id'], box_level(m))]), [foe], rng, log=False)[0]
+    won, ev = _battle.battle(d, fighters(st, [(i, m['id'], box_level(m))]), [foe], rng)
+    if w.get('disguise'):  # 메타몽·조로아의 변신 — 배틀 화면에도 변신한 모습으로(잡아야 정체가 드러난다)
+        ev = [disguised(e, n, w['disguise']) for e in ev]
     if not won:
         st['wild'] = None
-    return won, befriend(st, FRIEND_WIN if won else FRIEND_LOSE)
+    return won, befriend(st, FRIEND_WIN if won else FRIEND_LOSE), ev
+
+
+def disguised(e, real, show):
+    """배틀 기록 한 줄에서 상대 쪽 종 번호 real 을 show 로 — send·faint 는 상대 자신, hit 는 상대가 칠 때 공격종·맞을 때 맞은종."""
+    e = list(e)
+    if e[0] in ('send', 'faint') and e[1] == 'foe' and e[2] == real:
+        e[2] = show
+    elif e[0] == 'hit':
+        j = 2 if e[1] == 'foe' else 3
+        e[j] = show if e[j] == real else e[j]
+    return tuple(e)
 
 
 def catch_chance(st, kind):
@@ -3131,7 +3144,7 @@ def main(scr):
                 art = join_art(art, pic)
                 px = pic[5] + 3 if pic else 1
                 y = sy + (pr - 2) // 2  # 이름·게이지 두 줄은 그림 높이의 가운데에
-                nx = put(scr, y, px, L('동료 포켓몬', 'Partner'), gold) + 1  # 라벨은 이로치와 같은 금색(2026-12-14 사용자)
+                nx = put(scr, y, px, L('동료', 'Partner'), gold) + 1  # 라벨은 이로치와 같은 금색(2026-12-14 사용자)
                 plabel = fit(('✨' if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f' Lv.{box_level(m)}', max(4, x0 - nx - 1))
                 put(scr, y, nx, plabel, gold if m.get('shiny') else curses.A_BOLD)
                 btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(max(2, pr)))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
@@ -3673,7 +3686,7 @@ def main(scr):
                 # 그림 자리 — 상대는 상자 오른쪽 빈 곳 가운데, 나는 상자 왼쪽 빈 곳 가운데
                 x0, x1 = (bw + 2, w - 1) if side == 'foe' else (1, w - 2 - bw)
                 y0, rows_ = (1, half - 1) if side == 'foe' else (half + 1, mb - half - 2)
-                pic = art_of({'id': n, 'shiny': side == 'me' and n in battle_now.get('shiny', ())})
+                pic = art_of({'id': n, 'shiny': side == 'me' and n in battle_now.get('shiny', ()) or side == 'foe' and battle_now.get('foe_shiny')})
                 a = mon_art(pic, y0, w, x0, max(1, rows_), x1 - x0, flip=side == 'me') if rows_ >= 2 else None
                 if a:
                     wide = a[5] * (SIXEL_SCALE if a[0] == 'six' else 1)  # Sixel 은 알려 준 칸보다 크게 그려진다
@@ -3694,7 +3707,8 @@ def main(scr):
                      if key != 'egg' and tower and tower[0] and tower[0] % every == 0]
                 fp = battle_now.get('pts')
                 bpg = L(f' BP +{TOWER_BP[1]} ·', f' BP +{TOWER_BP[1]} ·') if tower and tower[0] and tower[0] % TOWER_BP[0] == 0 else ''
-                res = (L('승리! ', 'You won! ') if battle_now['won'] else L('패배… ', 'Defeat… ')) + \
+                res = battle_now['wild'] if battle_now.get('wild') else \
+                    (L('승리! ', 'You won! ') if battle_now['won'] else L('패배… ', 'Defeat… ')) + \
                     L(f'RP +{fp[0]} (지금 {fp[1]}/{FORM_PRICE}) ·', f'RP +{fp[0]} (now {fp[1]}/{FORM_PRICE}) ·') + gain if fp else \
                     (L(f'승리! {tower[0]}연승!', f'Won! {tower[0]} in a row!') + bpg + (L(' 보상: ', ' Prize: ') + ', '.join(prize) + ' ·' if prize else '') + gain
                        if battle_now['won'] else L(f'패배… 연승 끝 (최고 {tower[1]}연승)', f'Defeat… streak over (best {tower[1]})') + gain) if tower else \
@@ -3715,7 +3729,8 @@ def main(scr):
                     c0 = marked_cols(line, word)
                     if c0 is not None:
                         put(scr, mb + 1 + j, 2 + c0, word, attr)
-            x = button(h - 1, 1, (L('다음 상대 q', 'next q') if battle_now['won'] and battle_now.get('tower') else
+            x = button(h - 1, 1, (L('잡으러 가기', 'catch it') if battle_now.get('wild') and battle_now['won'] else L('메인으로 q', 'to main q') if battle_now.get('wild') else
+                                  L('다음 상대 q', 'next q') if battle_now['won'] and battle_now.get('tower') else
                                   L('메인으로 q', 'to main q') if battle_now['won'] and not battle_now.get('pts') else L('다시 준비 q', 'retry q'))
                        if k >= len(ev) else L('돌아가기 q', 'back q'), 'back')
             if k < len(ev):
@@ -4402,6 +4417,12 @@ def main(scr):
             tcol, sel = 1, act[1]
         elif act == 'back' and view == 'fight' and battle_now['k'] < len(battle_now['ev']):
             battle_now['k'] = len(battle_now['ev'])  # 먼저 끝까지 보여 주고, 한 번 더 누르면 나간다
+        elif act == 'back' and view == 'fight' and battle_now.get('wild'):  # 야생 배틀이 끝남 — 이겼으면 만남 화면(볼 고르기), 졌으면 메인에 결과 한 줄
+            scr.timeout(2000)
+            if st['wild']:
+                view, ball_pick, focus, msg = 'wild', default_ball(st), 'throw_sel', ''
+            else:
+                view, top, sel, msg = 'main', 0, 0, battle_now['wild']
         elif act == 'back' and view == 'fight' and battle_now['won'] and not battle_now.get('tower') and not battle_now.get('pts'):
             scr.timeout(2000)  # 배틀 화면이 줄여 둔 갱신 주기를 되돌린다
             view, top, sel, msg = 'main', 0, 0, ''  # 이기면 다시 준비할 일이 없으니 포켓몬 메인 화면으로(2026-11-27 사용자 — 전엔 모드를 닫고 허브로) · 지면 준비 화면으로(아래)
@@ -4457,11 +4478,16 @@ def main(scr):
                     msg = L(f'풀숲에서 {name(got[0])}(이)가 튀어나왔다!', f'{name(got[0])} jumped out of the tall grass!')
                 wd0 = st['wild']
                 fought = wild_fight(st) if got else None  # 동료가 야생과 먼저 싸운다 — 지면 도망쳐 메인에 한 줄(2026-12-14 사용자)
-                if fought:
-                    pn, wn = mon_name(st['box'][st['partner']]), ('✨' if wd0.get('shiny') and not wd0.get('disguise') else '') + name(got[0])
-                    msg = L(f'{pn}(이)가 이겼다! ♥+{fought[1]}', f'{pn} won! ♥+{fought[1]}') if fought[0] else \
+                if fought:  # 배틀 화면으로 한 줄씩 보여 주고(2026-12-14 사용자 — 전엔 결과 한 줄뿐이라 싸운 줄 몰랐다), 끝나면 이겼으면 만남 화면 · 졌으면 메인
+                    pm = st['box'][st['partner']]
+                    pn, wn = mon_name(pm), ('✨' if wd0.get('shiny') and not wd0.get('disguise') else '') + name(got[0])
+                    msg = L(f'{pn}(이)가 이겼다! 이제 잡을 수 있다 ♥+{fought[1]}', f'{pn} won! Now you can catch it ♥+{fought[1]}') if fought[0] else \
                         L(f'{pn}(이)가 졌다… 야생 {wn}(은)는 도망쳤다 ♥+{fought[1]}', f'{pn} lost… the wild {wn} fled ♥+{fought[1]}')
-                if st['wild']:  # 만남 화면으로 — 볼은 고르고 [던지기] 로 던진다
+                    battle_now = {'ev': fought[2], 'k': 0, 'won': fought[0], 'first': False, 'xp': 0, 'ups': [], 'key': '', 'wild': msg,
+                                  'shiny': {pm['id']} if pm.get('shiny') else set(), 'foe_shiny': bool(wd0.get('shiny') and not wd0.get('disguise'))}
+                    view, msg = 'fight', ''
+                    scr.timeout(600)  # 기록을 한 줄씩 — 체육관 배틀과 같게
+                elif st['wild']:  # 만남 화면으로 — 볼은 고르고 [던지기] 로 던진다
                     view, ball_pick, focus = 'wild', default_ball(st), 'throw_sel'
             elif act in ('throw', 'super', 'hyper', 'master') and st['wild']:
                 n, eggs0, ditto, dsh = shown(st['wild']), sum(st.get('egg_bag', {}).values()), st['wild'].get('disguise'), st['wild'].get('shiny')
@@ -4612,10 +4638,14 @@ def selftest():
     BATTLE_DATA[:] = [fd]
     fw = {**new_state(), 'box': [{'id': 6, 'iv': [15] * 6}, {'id': 19, 'iv': [0] * 6}], 'partner': 0, 'wild': {'id': 19, 'balls': 3}, 'seen': [19]}
     c0 = catch_chance(fw, 'ball')
-    assert wild_fight(fw, random.Random(1)) == (True, FRIEND_WIN) and fw['wild'] and fw['box'][0]['friend'] == FRIEND_WIN
+    wf = wild_fight(fw, random.Random(1))
+    assert wf[:2] == (True, FRIEND_WIN) and fw['wild'] and fw['box'][0]['friend'] == FRIEND_WIN
+    assert {e[:3] for e in wf[2] if e[0] == 'send'} == {('send', 'me', 6), ('send', 'foe', 19)}  # 배틀 화면이 한 줄씩 보여 줄 기록
     assert catch_chance(fw, 'ball') == c0 == min(1.0, catch_rate(19)) and throw(fw, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught'
     fl = {**new_state(), 'box': [{'id': 19, 'iv': [0] * 6}], 'partner': 0, 'wild': {'id': 150, 'balls': 3}, 'seen': [150]}  # 지면 도망 — 본 것은 남는다
-    assert wild_fight(fl, random.Random(1)) == (False, FRIEND_LOSE) and fl['wild'] is None and throw(fl, 0) is None and 150 in fl['seen'] and fl['box'][0]['friend'] == 1
+    assert wild_fight(fl, random.Random(1))[:2] == (False, FRIEND_LOSE) and fl['wild'] is None and throw(fl, 0) is None and 150 in fl['seen'] and fl['box'][0]['friend'] == 1
+    dz = {**new_state(), 'box': [{'id': 6, 'iv': [15] * 6}], 'partner': 0, 'wild': {'id': 19, 'balls': 3, 'disguise': 25}, 'seen': [25]}
+    assert all(19 not in e[2:4] for e in wild_fight(dz, random.Random(1))[2] if e[0] in ('send', 'faint', 'hit'))  # 변신한 야생은 배틀 화면에서도 변신한 모습
     nx = {**new_state(), 'wild': {'id': 19, 'balls': 3}}  # 동료 없음 · 레이드 보스 · 자료에 없는 종 → 배틀 없이 예전처럼
     assert wild_fight(nx) is None and throw(nx, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught'
     rd = {**fw, 'box': [{'id': 6}], 'partner': 0, 'wild': {'id': 150, 'balls': 3, 'raid': True}}
