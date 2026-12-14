@@ -63,6 +63,7 @@ sys.argv = ['pokemon.py']; runpy.run_path(os.path.join(binp, 'pokemon.py'), run_
 - 키는 application 모드: ↑ `\x1bOA` ↓ `\x1bOB` → `\x1bOC` ← `\x1bOD`. 휠: `b'\x1b[M' + bytes([32+64(위) 또는 32+65(아래), 32+x, 32+y])`.
 - macOS ncurses 6.0: 휠 아래는 `REPORT_MOUSE_POSITION` 으로 온다(mousemask 에 그 비트가 있어야 함).
 - cmux terminfo 의 `rep` 때문에 여러 바이트 글자가 깨진다 — `memo.py` 는 `TERMINFO` 를 빼고 실행한다.
+- pyte 는 `CSI n S`(위로 스크롤)를 모른다 — 목록이 크게 바뀌면 curses 가 스크롤 영역을 밀어 올려 갱신해서 옛 줄이 남아 보인다. 먹이기 전에 `\x1b[nS` 를 '스크롤 영역 맨 아래로 가서 `\x1bD` n 번'으로 바꿔 넣는다(실제 터미널은 문제없음).
 - 그림 자체(Kitty·Sixel)는 가상 터미널로 못 본다 — 배치만 확인하고, 그림은 `docs/todo.md` 에 '실제 화면 확인' 으로 남긴다.
 
 ## 기타
