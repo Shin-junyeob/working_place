@@ -893,10 +893,16 @@ def opened_evolutions(st, n):
 
 
 def evolutions(st, n, shiny=False):
-    """진화할 수 있는 다음 모습들 — 열린 세대 안에서. 갈래가 여럿이면 가방에 아직 없는 모습만(도감을 채우게), 다 있으면 전부.
-    같은 모습이 여럿이어도 된다(2026-10-28 중복 포획부터)."""
+    """진화할 수 있는 다음 모습들 — 열린 세대 안에서. 갈래가 여럿이면 도감에 아직 없는 모습 먼저(물약 목록이 '→ 미등록' 으로 보여 주는 그것,
+    2026-12-14 사용자), 없으면 가방에 아직 없는 모습, 다 있으면 전부. 같은 모습이 여럿이어도 된다(2026-10-28 중복 포획부터)."""
     opts, inbag = opened_evolutions(st, n), boxed(st, shiny)  # 이로치는 이로치끼리
-    return [c for c in opts if c not in inbag] or opts
+    new = [] if shiny else [c for c in opts if c not in inbag and c not in st['caught'] and c not in st.get('forms', [])]
+    return new or [c for c in opts if c not in inbag] or opts
+
+
+def new_evos(st, n, top, have):
+    """n 의 다음 모습 중 열린 세대(top) 안에서 도감(have = 잡은 종 + 리전폼)에 없는 것 — 물약·사탕 목록의 맨 위 묶음과 '→ 이름'."""
+    return [c for c in evo_next(n) if gen(c) <= top and c not in have]
 
 
 def need_xp(n):
@@ -1482,9 +1488,8 @@ def item_targets(st, key, query='', g=0):
         if q not in name(m['id']).lower():  # 이름 찾기
             continue
         if key in ('candy', 'potion'):
-            nxt = [c for c in evo_next(m['id']) if gen(c) <= top]  # evolutions() 가 비지 않음과 같다(열린 세대 안의 다음 모습)
-            if nxt:
-                out.append((i, [], True, '', any(c not in have for c in nxt)))
+            if any(gen(c) <= top for c in evo_next(m['id'])):  # evolutions() 가 비지 않음과 같다(열린 세대 안의 다음 모습)
+                out.append((i, [], True, '', not m.get('shiny') and bool(new_evos(st, m['id'], top, have))))  # 이로치는 갈래를 이로치끼리 고른다
             continue
         opts = change_options(st, i)
         ks = [k for k, o in enumerate(opts) if o[1] == ('item', key) or o[1][0] == 'mon' and key == f'stone:{o[0]}']  # 합체 칸은 재료가 포켓몬
@@ -3321,11 +3326,14 @@ def main(scr):
             sel = max(0, min(sel, len(rows) - 1))
             sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
+            og, have = (opened_gen(st), set(st['caught']) | set(st.get('forms', []))) if pages else (0, set())  # 보이는 줄만 — 세대 계산은 한 번
             for k, (i, ks, ok, why) in enumerate(rows[top:top + body]):
                 mm = st['box'][i]
                 cost = need_xp(mm['id']) if ukey == 'potion' else 0  # 물약은 줄마다 드는 양 — 병이 모자라면 흐리게
+                nv = new_evos(st, mm['id'], og, have) if pages and not mm.get('shiny') else []  # 진화하면 새로 도감에 오를 모습(2026-12-14 사용자 — 왜 위에 있는지 보이게)
+                arrow = (' → ' + '/'.join(name(c) for c in nv)) if nv else ''
                 text = (f'⚔ ' if i in st.get('team', []) else '♥ ' if i == st['partner'] else '  ') + ('◆' if mm.get('alpha') else '') + \
-                    (bag_text(mm, w - 13) + f'  {fmt_tok(cost)}' if cost else bag_text(mm, w - 7) + ('' if ok else f'  · {why}'))
+                    (bag_text(mm, max(10, w - 13 - memo_w(arrow))) + arrow + f'  {fmt_tok(cost)}' if cost else bag_text(mm, max(10, w - 7 - memo_w(arrow))) + arrow + ('' if ok else f'  · {why}'))
                 btns.append((2 + k, 1, w - 1, ('userow', top + k)))
                 put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text,  # 이로치는 금색 — 같은 종이 여럿이면 구별이 안 됐다(2026-12-09 사용자)
                     (gold if mm.get('shiny') else 0) | (curses.A_REVERSE if top + k == sel else 0) | (0 if ok and cost <= pt else curses.A_DIM))
@@ -4857,6 +4865,8 @@ def selftest():
     assert sorted(evolutions(bar_st, 133)) == [135, 136]
     bar_st['box'] += [{'id': 135, 'xp': 0}, {'id': 136, 'xp': 0}]
     assert sorted(evolutions(bar_st, 133)) == [134, 135, 136]  # 다 있으면 아무 모습으로나
+    ev3 = {**new_state(), 'caught': [133, 134, 135], 'box': [{'id': 133}, {'id': 134}]}  # 쥬피썬더는 도감에 있지만 가방엔 없다 — 도감에 없는 부스터 먼저
+    assert evolutions(ev3, 133) == [136] and new_evos(ev3, 133, 1, set(ev3['caught'])) == [136]
     assert need_xp(2) == 400_000 and need_xp(3) is None and need_xp(108) is not None and need_xp(83) is None  # 내루미 → 내룸벨트(4세대) · 파오리는 가라르 모습만 대파무사로
     # 나중 세대 베이비는 단계에 안 친다: 피카츄 1단계(15만), 라이츄 2단계, 에레키블(4세대)은 에레키드부터 3단계
     assert (depth(25), depth(26), depth(172), depth(466)) == (0, 1, 0, 2) and need_xp(25) == 150_000
