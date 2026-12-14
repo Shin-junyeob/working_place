@@ -5283,13 +5283,18 @@ def selftest():
     sc['caught'] = list(range(1, 86))
     assert badge_goal(sc, 'gen1') == (85, 151) and badge_goal(sc, 'legend') is None
     assert set(MEDAL_ART) == {b for b, _, _, _ in BADGES}  # 모든 훈장에 그림이 있다
-    # 세대 훈장 — 빛나는 부적 별 가운데에 금색 로마 숫자(가장 넓은 줄 가운데), 크기는 그대로
-    star = [[(0, 0, 0, 0)] * 15 for _ in range(9)]
-    for x_ in range(1, 14):
-        star[4][x_] = (250, 250, 200, 255)
+    # 세대 훈장 — 빛나는 부적을 CHARM_UP 배로 늘리고 별 가운데에 큰 금색 로마 숫자(2026-12-14 사용자 — 작아서 안 보였다)
+    star = [[(0, 0, 0, 0)] * 24 for _ in range(24)]
+    for y_ in range(2, 22):
+        for x_ in range(4, 23):  # 별이 오른쪽에 치우친 부적처럼
+            star[y_][x_] = (250, 250, 200, 255)
     for g in (1, 8, 9):
         cn = _pokedata.charm_numeral(star, g)
-        assert len(cn) == 1 and len(cn[0]) == 13 and (255, 196, 32, 255) in cn[0], g  # 한 줄짜리 별은 잘려도 숫자가 든다
+        gold_ = [(x_, y_) for y_, r in enumerate(cn) for x_, c in enumerate(r) if c == (255, 196, 32, 255)]
+        assert (len(cn), len(cn[0])) == (20 * _pokedata.CHARM_UP, 19 * _pokedata.CHARM_UP) and gold_, g
+        assert max(y for _, y in gold_) - min(y for _, y in gold_) + 1 == 7 * _pokedata.CHARM_DOT  # 숫자 높이 = 그림의 반쯤
+        ln = _pokedata.GLYPH  # VIII 도 그림 안에 다 든다(오른쪽 끝이 잘리지 않게 당긴다)
+        assert sum(c == (255, 196, 32, 255) for r in cn for c in r) == sum(ch == '#' for k in _pokedata.ROMAN[g - 1] for row in ln[k] for ch in row) * _pokedata.CHARM_DOT ** 2
     assert MEDAL_ART['gen3'] == 'shiny-charm-3' and _pokedata._src('item:shiny-charm-3') == 'items/gen5/shiny-charm-3'
     # 훈장·배지 한 장은 뒤에서 만들고 디스크에 남긴다 — 다음 실행(메모리 비움)은 기다리지 않고 바로
     real_sp, real_strip = _pokedata.SPRITES, _pokedata.strip
