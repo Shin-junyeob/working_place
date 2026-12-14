@@ -29,6 +29,7 @@
   가방에서 알 → 품을 포켓몬(egg_choices — 도감에서 본 1단계 종 중 알 종류가 같은 것, 전설·환상 빼고)을 골라 품는다(incubate, 동시에 EGG_MAX 개). 품은 알은 받은 때(base)부터
   따로 자라 고른 종이 태어나고, 메인 화면에 한 줄씩(egg_lines). 덤 볼은 없다. 12km 알은 이로치 ×2(EGG_KM_SHINY).
 - 주간 과제: 주마다(월요일) WEEKLY 에서 하나 — 이루면 WEEKLY_PRIZE. 일일 과제: 날마다 DAILY 에서 하나 — 이루면 탐색 +DAILY_PRIZE · 슈퍼볼 +DAILY_SUPER(daily · bump 가 함께 센다).
+  이룬 과제·받은 오늘 보상 줄은 메인에서 숨긴다(weekly_text · daily_text · today_text 가 '', 2026-12-14 사용자).
 - 리전폼(알로라·가라르·히스이·팔데아 모습, FORMS): 이전 세대 탐색(OLD_GEN_RATE)에 그 종의 세대가 지난 폼이 함께 나온다.
   잡으면 가방에 폼 번호(FORMS 의 키, 10000 위)로 들어가 진화·레벨·배틀을 한다 — 종족값·타입은 그 모습 것(battle.json),
   세대·진화 단계는 원래 종으로(sp). 같은 지방 모습으로 진화하고(evo_next), 지방 전용 진화형(REGIONAL_EVO)도 있다.
@@ -61,7 +62,7 @@
   이로치 메타몽도 변신한 모습은 보통 색 — 이로치인 것은 정체와 함께 드러난다.
   조로아·조로아크(히스이 포함, ZORUA)는 팀 마지막 포켓몬(없으면 동료)의 환영으로 나온다(illusion) — 같은 disguise 구조.
 - 이로치: 탐색마다 SHINY_RATE(리전폼도 — 우두머리도 같다). 같은 종이라도 이로치와 기본 모습은 다른 포켓몬으로 친다(가방 1/10 · 진화 갈래 고르기 모두 따로). 이름은 금색.
-- 화면(2026-11-05 개편): 메인은 맨 위 장식(SHOWCASE_MAX) · 동료(그림·이름·진화 게이지, Enter 면 동료 고르기) · 팀 3×2 칸(크기는 패널에 맞춰 team_layout,
+- 화면(2026-11-05 개편): 메인은 맨 위 장식 두 줄(도감 훈장 자동 dex_medals · 고른 장식 SHOWCASE_MAX) · 동료(그림·이름·진화 게이지, Enter 면 동료 고르기) · 팀 3×2 칸(크기는 패널에 맞춰 team_layout,
   Enter 면 그 자리 고르기 slotpick — 이름 찾기·Tab 정렬, set_slot) · 오른쪽 네모 버튼(side_buttons — 탐색·도감·가방·교환·훈장·체육관·닫기).
   풀숲 만남은 따로(view 'wild'): 가운데 포켓몬(big_art — Sixel 은 SIXEL_SCALE 배로 그려져 그만큼 당긴다) 위에 고른 볼의 포획 확률
   (catch_chance — throw 와 같은 식), 오른쪽 볼 고르기(ball_choices · default_ball — 마스터볼은 저절로 안 고른다), 아래 [던지기]·[도망].
@@ -764,7 +765,7 @@ def load(root=ROOT):
         return {**new_state(), '_broken': True}  # save() 가 이 상태는 쓰지 않는다 — 파일이 다시 읽히면 그대로 이어진다
     ids = {b for b, *_ in BADGES}  # 지운 훈장(2026-12-14 사용자)은 옛 저장에서 뺀다 — 훈장 수·장식 그림이 깨지지 않게(체육관 배지는 그대로)
     st['badges'] = {b: d for b, d in st['badges'].items() if b in ids}
-    st['showcase'] = [b for b in st['showcase'] if b in ids or b.startswith('gym:')]
+    st['showcase'] = [b for b in st['showcase'] if (b in ids or b.startswith('gym:')) and not b.startswith('gen')]  # 도감 훈장은 첫 줄 자동(2026-12-14 사용자)
     if not st.get('forms_boxed'):  # 리전폼이 가방에 들어가기 전(2026-10-28)에 잡은 것 — 한 번만 가방에 넣는다(개체값은 아래에서)
         inbag = {m['id'] for m in st['box']}
         st['box'] += [{'id': p, 'xp': 0} for p in st.get('forms', []) if p in FORMS and p not in inbag]
@@ -1564,9 +1565,17 @@ def daily_text(st):
     dy = daily(st)
     _, goal, ko, en = next(x for x in DAILY if x[0] == dy['kind'])
     if dy['done']:
-        return L(f'일일 과제 완료 ✔ — {ko.format(n=goal)} (탐색 +{DAILY_PRIZE} · 슈퍼볼 +{DAILY_SUPER})', f'Daily done ✔ — {en.format(n=goal)} (+{DAILY_PRIZE} explore · +{DAILY_SUPER} Great)')
+        return ''  # 이룬 과제는 메인에서 숨긴다(2026-12-14 사용자) — 다음 날 새 과제가 나오면 다시 보인다
     return L(f'일일 과제: {ko.format(n=goal)} {min(dy["n"], goal)}/{goal} — 보상: 탐색 +{DAILY_PRIZE} · 슈퍼볼 +{DAILY_SUPER}',
              f'Daily: {en.format(n=goal)} {min(dy["n"], goal)}/{goal} — prize: +{DAILY_PRIZE} explore · +{DAILY_SUPER} Great')
+
+
+def today_text(st, today, done):
+    """오늘 일한 보상 줄(done: 오늘 일을 내보낸 세션 수) — 받았으면 ''(메인에서 숨긴다, 2026-12-14 사용자)."""
+    if today in st['rewarded']:
+        return ''
+    return L(f'오늘 push·PR·배포 {min(done, SUPER_SESSIONS)}/{SUPER_SESSIONS} · 연속 {streak(st, today)}일',
+             f'push/PR/deploy today {min(done, SUPER_SESSIONS)}/{SUPER_SESSIONS} · {streak(st, today)}-day streak')
 
 
 def bump(st, kind, k=1, key=None, day=None):
@@ -1596,7 +1605,7 @@ def weekly_text(st):
     _, goal, ko, en = next(x for x in WEEKLY if x[0] == w['kind'])
     prize = ' · '.join(L(*ball_name(b, c)) for b, c in WEEKLY_PRIZE)
     if w['done']:
-        return L(f'주간 과제 완료 ✔ — {ko.format(n=goal)} (보상: {prize})', f'Weekly done ✔ — {en.format(n=goal)} (prize: {prize})')
+        return ''  # 이룬 과제는 메인에서 숨긴다(2026-12-14 사용자) — 월요일 새 과제가 나오면 다시 보인다
     return L(f'주간 과제: {ko.format(n=goal)} {min(w["n"], goal)}/{goal} — 보상: {prize}', f'Weekly: {en.format(n=goal)} {min(w["n"], goal)}/{goal} — prize: {prize}')
 
 
@@ -1929,7 +1938,7 @@ def info_pic(scr, sid, gray, y, x, width, room, key):
         _pokedata.draw_sprite(scr, y, x + max(0, (width - len(grid[0])) // 2), grid, gray)
     return True, None
 
-SHOWCASE_MAX = 12  # 2026-11-05 사용자: 메인 맨 위 한 줄에 12개까지
+SHOWCASE_MAX = 12  # 2026-11-05 사용자: 메인 맨 위 한 줄에 12개까지 — 2026-12-14 부터 둘째 줄(첫 줄은 도감 훈장 자동)
 # 훈장 → PokeAPI 도구 그림(sprites/items/<이름>.png) — 2026-10-21 미리보기로 보여 드린 짝. 지방 정복은 그 지방 이야기의
 # 상징물(처음엔 8관 배지 그림을 썼더니 훈장과 배지가 같은 그림이 됐다).
 MEDAL_ART = {'catch_ball': 'poke-ball', 'catch_super': 'great-ball', 'catch_hyper': 'ultra-ball', 'catch_master': 'master-ball',
@@ -2259,21 +2268,24 @@ def badge_goal(st, b):
             **{f'tower{k}': (st.get('tower', {}).get('best', 0), k) for k in (7, 21, 49, 100)}}.get(b)
 
 
+def dex_medals(st):
+    """메인 장식 첫 줄 — 받은 'N세대 완성' 훈장(= 빛나는 부적)을 세대 순으로. 고르지 않아도 받으면 걸린다(2026-12-14 사용자)."""
+    return [f'gen{g}' for g in range(1, 10) if f'gen{g}' in st['badges']]
+
+
 def draw_showcase(scr, st, y, w):
-    """포켓몬 화면 맨 위 — 훈장(a)·체육관(g)에서 고른 장식(최대 5개)을 글자 한 칸 높이 그림으로 한 줄에, 옆에 빛나는 부적.
-    (다음에 쓸 줄, 놓을 그림) — 그림을 못 그리는 터미널이면 이름만."""
-    shown = [b for b in st.get('showcase', []) if owned(st, b)]
-    charm = ('✦' + ' '.join(ROMAN[g] for g in sorted(st['charms']))) if st['charms'] else ''
+    """포켓몬 화면 맨 위 두 줄(2026-12-14 사용자) — ① 도감 훈장(dex_medals, 자동) ② 훈장(a)·체육관(g)에서 고른 장식(SHOWCASE_MAX).
+    그림은 글자 한 칸 높이(2026-10-21 사용자: 2줄은 너무 크다). (다음에 쓸 줄, 놓을 그림) — 그림을 못 그리면 글자로."""
+    gens, shown = dex_medals(st), [b for b in st.get('showcase', []) if owned(st, b)]
+    y2 = y + (2 if SIXEL else 1)  # Sixel 은 SIXEL_SCALE 배(1.6줄)로 그려져 한 줄 띄워야 둘째 줄과 안 겹친다
+    a1, a2 = badge_art(st, gens, y, 1, 1), badge_art(st, shown, y2, 1, 1)
+    if gens and not a1:
+        put(scr, y, 1, '✦' + ' '.join(ROMAN[int(b[3:])] for b in gens))
     if not shown:
-        put(scr, y, 1, L('훈장(a)·체육관(g)에서 장식할 것을 고르세요', 'Pick medals (a) or gym badges (g) to show') + ('  ' + charm if charm else ''),
-            curses.A_DIM)
-        return y + 2, None
-    art = badge_art(st, shown, y, 1, 1)  # 한 글자 크기(2026-10-21 사용자: 2줄은 너무 크다)
-    if art:
-        put(scr, y, art[5] + 2, charm)
-        return y + 2, art
-    put(scr, y, 1, '  '.join(badge_name(b) for b in shown) + ('  ' + charm if charm else ''))
-    return y + 2, None
+        put(scr, y2, 1, fit(L('훈장(a)·체육관(g)에서 장식할 것을 고르세요', 'Pick medals (a) or gym badges (g) to show'), w - 2), curses.A_DIM)
+    elif not a2:
+        put(scr, y2, 1, fit('  '.join(badge_name(b) for b in shown), w - 2))
+    return y2 + 2, join_art(a1, a2)
 
 
 MEDAL_GROUPS = [  # 훈장 화면 왼쪽 분류 (한국어, 영어, 훈장 번호 앞부분들) — 어디에도 안 맞는 새 훈장은 '기타'로
@@ -2839,6 +2851,8 @@ def fight_state(ev, k):
 
 def toggle_showcase(st, b):
     """장식 고르기/빼기(훈장·체육관 배지) — 가진 것만, 최대 SHOWCASE_MAX. 결과 메시지."""
+    if b.startswith('gen'):  # 도감 훈장은 첫 줄에 저절로 걸린다(dex_medals, 2026-12-14 사용자)
+        return L('도감 훈장은 첫 줄에 자동으로 걸립니다.', 'Pokédex medals show on the first row automatically.')
     sc = st.setdefault('showcase', [])
     if b in sc:
         sc.remove(b)
@@ -3019,20 +3033,20 @@ def main(scr):
             # 2026-11-05 사용자 설계: ① 맨 위 장식 · ② 동료 그림 · ③ 이름 · ④ 진화 게이지 · ⑤ 오른쪽 네모 버튼 · ⑥ 팀 3×2
             x0 = w - SIDE_W if w >= 56 else w  # 오른쪽 버튼 열이 시작하는 칸 — 아주 좁으면 버튼 열 없이(아래 한 줄)
             lw = x0  # 왼쪽 글은 이 폭에서 접는다(para 는 lw - x - 1 칸)
-            _, art = draw_showcase(scr, st, 1, x0)
+            sy, art = draw_showcase(scr, st, 1, x0)  # 동료는 장식 두 줄 아래(sy)부터(2026-12-14 사용자)
             pr = 2 if h < 28 else 3 if h < 36 else 4  # 동료 그림 높이 — 큰 패널이면 키운다
             if st['partner'] is None:
-                para(scr, 3, L('아직 동료가 없습니다. 풀숲을 탐색해 보세요.', 'No partner yet. Try exploring the tall grass.'), lw)
+                para(scr, sy, L('아직 동료가 없습니다. 풀숲을 탐색해 보세요.', 'No partner yet. Try exploring the tall grass.'), lw)
             else:
                 m = st['box'][st['partner']]
                 n = m['id']
-                pic = mon_art(partner_id_of(st), 3, w, 1, pr, max(8, x0 // 3))
+                pic = mon_art(partner_id_of(st), sy, w, 1, pr, max(8, x0 // 3))
                 art = join_art(art, pic)
                 px = pic[5] + 3 if pic else 1
-                y = 3 + (pr - 2) // 2  # 이름·게이지 두 줄은 그림 높이의 가운데에
+                y = sy + (pr - 2) // 2  # 이름·게이지 두 줄은 그림 높이의 가운데에
                 plabel = (L('✨이로치 ', '✨shiny ') if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f'  Lv.{box_level(m)}'
                 put(scr, y, px, plabel, gold if m.get('shiny') else curses.A_BOLD)
-                btns.extend((3 + r, 1, x0 - 2, 'partner_pick') for r in range(max(2, pr)))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
+                btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(max(2, pr)))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
                 navbtns.append((y, px, px + memo_w(plabel), 'partner_pick', plabel))
                 ev = evo_status(st, t)
                 if ev[0] == 'final':
@@ -3045,15 +3059,12 @@ def main(scr):
                 else:
                     x = put(scr, y + 1, px, L('진화 ', 'Evolve '))
                     put(scr, y + 1, x, f'{bar(ev[1] / ev[2], max(6, min(16, x0 - x - 16)))} {fmt_tok(ev[1])}/{fmt_tok(ev[2])}')
-            y = 3 + pr + 1  # 팀은 동료 그림 아래 한 줄 띄고
+            y = sy + pr + 1  # 팀은 동료 그림 아래 한 줄 띄고
             # 아래 글(알 · 주간 과제 · 볼 · 메시지)이 차지할 줄을 먼저 세고, 남은 줄로 팀 칸 크기를 정한다 — 패널 크기에 맞춰
             today = datetime.now().astimezone().strftime('%Y-%m-%d')
             done = len(shipped().get(today, ()))
-            wk_gain = WEEKEND_EXPLORES if datetime.now().astimezone().weekday() >= 5 else WORK_EXPLORES
-            weekly_line, daily_line = weekly_text(st), daily_text(st)  # 주간 과제와 오늘 일한 보상은 줄을 나눈다(2026-11-11 사용자 — 한 문단이라 섞여 보였다)
-            today_line = (L(f'오늘 탐색 +{wk_gain} ✔', f'+{wk_gain} explore today ✔') if today in st['rewarded'] else
-                                                     L(f'오늘 push·PR·배포 {min(done, SUPER_SESSIONS)}/{SUPER_SESSIONS}', f'push/PR/deploy today {min(done, SUPER_SESSIONS)}/{SUPER_SESSIONS}')) \
-                + L(f' · 연속 {streak(st, today)}일', f' · {streak(st, today)}-day streak')
+            # 주간 과제와 오늘 일한 보상은 줄을 나눈다(2026-11-11 사용자 — 한 문단이라 섞여 보였다) · 이룬 줄은 '' 로 숨는다(2026-12-14 사용자)
+            weekly_line, daily_line, today_line = weekly_text(st), daily_text(st), today_text(st, today, done)
             balls_line = L(f'몬스터볼\xa0{st["balls"]} · 슈퍼볼\xa0{st["super"]} · 하이퍼볼\xa0{st["hyper"]} · 마스터볼\xa0{st["master"]}',
                            f'Poké\xa0{st["balls"]} · Great\xa0{st["super"]} · Ultra\xa0{st["hyper"]} · Master\xa0{st["master"]}')  # 이름과 숫자는 붙여 접는다
             eggs = egg_lines(st, t)
@@ -3094,7 +3105,7 @@ def main(scr):
                 put(scr, ly, cx, label, (gold if k < len(team) and st['box'][team[k]].get('shiny') else 0) | (0 if k < len(team) else curses.A_DIM))
             y += 2 * cell_h
             # 알은 팀 아래 한 줄 띄고, 볼·주간 과제는 맨 아래(버튼 열 끝과 같은 줄)에 붙인다 — 줄이 모자라면 띄우지 않는다
-            # (2026-11-10 사용자 배치: 24줄이면 알 15줄 · 볼 18줄 · 주간 과제 20~22줄)
+            # (2026-11-10 사용자 배치: 24줄이면 알 15줄 · 볼 18줄 · 주간 과제 20~22줄 — 2026-12-14 장식 두 줄·이룬 과제 숨김으로 줄 번호는 바뀜)
             last = h - 1 - len(btn_rows)  # 아래 글이 쓸 수 있는 줄 끝(이 줄은 안 씀)
             if last - y >= len(eggs) * egg_h + text_n + 1:
                 y += 1
@@ -4426,10 +4437,10 @@ def selftest():
     save({**new_state(), 'thrown': {'balls': 3}}, ob)
     assert load(ob)['thrown'] == {'balls': 3} and trade_lock(load(ob), 0) == ('balls', 200, 3) and new_state()['thrown'] == {}
     # 지운 훈장(2026-12-14 사용자)은 불러올 때 받은 것·장식에서 빠진다 — 체육관 배지 장식은 그대로 · 옛 소식의 번호는 이름 대신 번호로
-    save({**new_state(), 'badges': {'catch1': 'd', 'super10': 'd', 'catch_ball': 'd'}, 'gym': {'gym:1-0': 'd'},
-          'showcase': ['catch1', 'gym:1-0', 'catch_ball', 'hyper1'], 'exchanged': 3}, ob)
-    lo = load(ob)
-    assert lo['badges'] == {'catch_ball': 'd'} and lo['showcase'] == ['gym:1-0', 'catch_ball'] and lo['swaps'] == {} and badge_name('super1') == 'super1'
+    save({**new_state(), 'badges': {'catch1': 'd', 'super10': 'd', 'catch_ball': 'd', 'gen1': 'd'}, 'gym': {'gym:1-0': 'd'},
+          'showcase': ['catch1', 'gym:1-0', 'gen1', 'catch_ball', 'hyper1'], 'exchanged': 3}, ob)
+    lo = load(ob)  # 도감 훈장(gen1)은 받은 것엔 남고 장식에선 빠진다 — 첫 줄 자동(2026-12-14 사용자)
+    assert lo['badges'] == {'catch_ball': 'd', 'gen1': 'd'} and lo['showcase'] == ['gym:1-0', 'catch_ball'] and lo['swaps'] == {} and badge_name('super1') == 'super1'
     assert tickets(st, t) == 1
     rng = random.Random(7)
     n, k = explore(st, t, rng)
@@ -4991,7 +5002,13 @@ def selftest():
     assert dq['extra'] == DAILY_PRIZE and dq['super'] == s0 + DAILY_SUPER  # 두 번 주지 않는다
     assert daily(dq, '2026-11-20')['n'] == 0 and not dq['daily']['done']  # 다음 날은 새 과제
     assert len({daily(new_state(), f'2026-12-{d:02d}')['kind'] for d in range(1, 29)}) > 1  # 날마다 바뀐다
-    assert daily_text(dq).startswith(L('일일 과제', 'Daily'))
+    tq = new_state()  # 이룬 과제·받은 오늘 보상 줄은 메인에서 숨는다(2026-12-14 사용자)
+    assert daily_text(tq).startswith(L('일일 과제', 'Daily')) and weekly_text(tq).startswith(L('주간 과제', 'Weekly'))
+    daily(tq)['done'] = weekly(tq)['done'] = True
+    assert daily_text(tq) == weekly_text(tq) == ''
+    assert today_text(tq, '2026-12-14', 1).startswith(L('오늘 push', 'push/PR'))
+    tq['rewarded'] = ['2026-12-14']
+    assert today_text(tq, '2026-12-14', 3) == ''
     sw = new_state()
     sw['rewarded'], sw['weekly'] = ['2026-10-19', '2026-10-20', '2026-10-25', '2026-10-26'], {'key': '2026-W43', 'kind': 'ship', 'n': 0, 'done': False}
     assert weekly(sw, '2026-W43')['n'] == 3  # ship 은 보상받은 날 중 이번 주(월~일) 날짜 수
@@ -5034,7 +5051,7 @@ def selftest():
     assert dex_summary(dh, 0) == dex_summary(dh, 1) and len(dex_ids(dh, 2)) == GEN_SIZE[2]
     # 장식 배지: 받은 것만, 최대 SHOWCASE_MAX 개, 다시 고르면 뺀다 · 진행도
     sc = new_state()
-    filler = [f'gen{g}' for g in range(1, 8)]  # 앞의 다섯과 합쳐 12개를 채울 것
+    filler = ['shiny1', 'shiny5', 'legend', 'final10', 'conquer1', 'champ1', 'form1']  # 앞의 다섯과 합쳐 12개를 채울 것(도감 훈장은 못 고른다)
     sc['badges'] = {b: '2026-10-21' for b in ['catch_ball', 'catch_super', 'catch_hyper', 'evo1', 'trade_poke', 'trade_bp'] + filler}
     for b in ['catch_ball', 'catch_super', 'catch_hyper', 'evo1', 'trade_poke'] + filler:
         toggle_showcase(sc, b)
@@ -5044,6 +5061,10 @@ def selftest():
     toggle_showcase(sc, 'catch_super')
     toggle_showcase(sc, 'myth')
     assert sc['showcase'] == ['catch_ball', 'catch_hyper', 'evo1', 'trade_poke'] + filler  # 빼기 · 안 받은 건 못 고름
+    # 도감 훈장은 고르지 않아도 첫 줄에 세대 순으로 · 장식으로는 못 고른다(2026-12-14 사용자)
+    sc['badges'].update(gen3='d', gen1='d')
+    assert dex_medals(sc) == ['gen1', 'gen3'] and dex_medals(new_state()) == []
+    assert len(sc['showcase']) < SHOWCASE_MAX and toggle_showcase(sc, 'gen1').startswith(L('도감 훈장', 'Pokédex medals')) and 'gen1' not in sc['showcase']
     sc['caught'] = list(range(1, 86))
     assert badge_goal(sc, 'gen1') == (85, 151) and badge_goal(sc, 'legend') is None
     assert set(MEDAL_ART) == {b for b, _, _, _ in BADGES}  # 모든 훈장에 그림이 있다
