@@ -607,8 +607,8 @@ BADGES = [(b, ko, en, (lambda b: lambda st: ball_goal(st, b)[0] >= BALL_GOALS[b]
     ('evo1', '첫 진화', 'First evolution', lambda st: st['evolved'] >= 1),
     ('final10', '최종 진화 10', '10 fully evolved', lambda st: _final_evolved(st) >= 10)] + \
     [(b, ko, en, (lambda b: lambda st: ball_goal(st, b)[0] >= BALL_GOALS[b][2])(b)) for b, ko, en in (
-        ('trade_poke', '포켓몬→몬스터볼 교환 200회', '200 Pokémon to Poké Balls'), ('trade_super', '몬스터볼→슈퍼볼 교환 100회', '100 Great Ball swaps'),
-        ('trade_hyper', '슈퍼볼→하이퍼볼 교환 50회', '50 Ultra Ball swaps'), ('trade_master', '하이퍼볼→마스터볼 교환 10회', '10 Master Ball swaps'),
+        ('trade_poke', '포켓몬→몬스터볼 200회', '200 Pokémon to Poké Balls'), ('trade_super', '몬스터볼→슈퍼볼 100회', '100 Great Ball swaps'),
+        ('trade_hyper', '슈퍼볼→하이퍼볼 50회', '50 Ultra Ball swaps'), ('trade_master', '하이퍼볼→마스터볼 10회', '10 Master Ball swaps'),
         ('trade_bp', 'BP 교환 500', '500 BP spent on balls'))] + \
     [(f'conquer{g}', f'{g}세대 지방 정복', f'Gen {g} gyms cleared',
       (lambda g: lambda st: all(f'gym:{g}-{i}' in st.get('gym', {}) for i in range(8)))(g)) for g in range(1, 10)] + \
