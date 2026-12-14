@@ -3291,8 +3291,8 @@ def main(scr):
                 put(scr, h - 4, w - 3, '▼', curses.A_DIM)
             x = 1
             if can_rebirth(st):
-                put(scr, h - 3, 1, fit(L('환생이 열려 있다', 'Rebirth is open') if st.get('rebirth_pass') and not all(a >= b for _, a, b in rebirth_goals(st)) else
-                                       L('모두 채웠다', 'All done'), w - 2) + L(' — 1마리와 함께 처음부터 다시 시작할 수 있다.', ' — start over with one Pokémon.'), curses.color_pair(0) | curses.A_BOLD)
+                head = L('환생 열림', 'Rebirth open') if st.get('rebirth_pass') and not all(a >= b for _, a, b in rebirth_goals(st)) else L('모두 채웠다', 'All done')
+                put(scr, h - 3, 1, fit(head + L(' — 1마리와 함께 처음부터 다시 시작할 수 있다.', ' — start over with one Pokémon.'), w - 2), curses.color_pair(0) | curses.A_BOLD)
                 x = button(h - 1, 1, L('환생', 'rebirth'), 'reborn_start')
             button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'reborn':  # 환생 확인 — 데려갈 1마리를 고른 뒤
