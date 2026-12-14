@@ -1160,8 +1160,8 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
         if n['kind'] == 'hatch':  # arg: '번호[*]' — 2026-12-07 전 소식의 '|덤 볼' 은 읽지 않는다(덤 볼을 없앴다)
             mon = n['arg'].split('|')[0]
             hn, sh = int(mon.rstrip('*')), mon.endswith('*')
-            return L(f'알이 부화했다! {"✨이로치 " if sh else ""}{name(hn)}(이)가 태어났다!',
-                     f'An egg hatched! {"✨shiny " if sh else ""}{name(hn)} was born!'), False
+            return L(f'알이 부화했다! {"✨" if sh else ""}{name(hn)}(이)가 태어났다!',
+                     f'An egg hatched! {"✨" if sh else ""}{name(hn)} was born!'), False
         if n['kind'] == 'genwait':  # 챔피언은 이겼는데 그 세대 야생 종이 남았거나 도감이 목표(90%)에 모자란다
             g, k, s = (n['arg'].split('|') + ['0'])[:3]  # arg: '세대|남은 야생 종|모자란 종' — 2026-12-14 전 소식은 '세대|야생 종'
             ko = '고 '.join(([f'야생 포켓몬 {k}종(전설·환상 포함)을 마저 잡'] if k != '0' else []) + ([f'도감을 {s}종 더 채우'] if s != '0' else []))
@@ -1909,7 +1909,7 @@ def draw_info(scr, st, n, h, w, gold):
     # 리전폼·합체·특수 모습은 'form:번호' — 숫자 그대로 넘기면 10000 위라 이로치 그림(히트로토무 10008 → 이로치 어니부기)이 나왔다(2026-11-12)
     sids = [art_of(n)] + ([art_of({'id': n, 'shiny': True})] if sh else [])
     if len(sids) > 1:
-        room -= 1  # 그림 아래 '보통 · ✨이로치' 줄
+        room -= 1  # 그림 아래 '보통 · ✨' 줄
     if room < 4:
         return None
     half, art = (w - 2) // len(sids), None
@@ -1920,7 +1920,7 @@ def draw_info(scr, st, n, h, w, gold):
             return None
         art = join_art(art, a)
         if len(sids) > 1:
-            label = L('✨이로치', '✨shiny') if k else L('보통', 'normal')
+            label = '✨' if k else L('보통', 'normal')
             put(scr, y + 1 + (a[6] if a else room), 1 + k * half + max(0, (half - memo_w(label)) // 2), label, gold if k else curses.A_DIM)
     return art
 
@@ -3152,7 +3152,7 @@ def main(scr):
             sh = wd.get('shiny') and not wd.get('disguise')
             y = para(scr, 1, (L('레이드 보스 ', 'Raid boss ') if wd.get('raid') else
                               L('앗! 붉은 눈의 우두머리 ', 'Oh! An alpha ') if wd.get('alpha') else L('앗! 야생의 ', 'Oh! A wild '))
-                     + (L('✨이로치 ', '✨shiny ') if sh else '') + (name(shown(wd)) if wd.get('alpha') else titled(wd.get('mark'), name(shown(wd))))
+                     + ('✨' if sh else '') + (name(shown(wd)) if wd.get('alpha') else titled(wd.get('mark'), name(shown(wd))))
                      + L('(이)가 나타났다!', ' appeared!'), x0, gold | curses.A_BOLD if sh else curses.A_BOLD)
             if wd.get('alpha'):
                 y = para(scr, y, L(f'볼 {ALPHA_TRIES - wd.get("tries", 0)}번 안에 못 잡으면 도망친다', f'Flees after {ALPHA_TRIES - wd.get("tries", 0)} more throws'), x0, curses.A_DIM)
@@ -4400,11 +4400,11 @@ def main(scr):
                                       f'Only an Ultra or Master Ball works on {name(n)}! Swap balls in [trade] → [balls].'),
                        None: L('그 볼이 없다.', "You don't have that ball.")}[r]
                 if r == 'caught' and ditto and sp(real) in ZORUA:
-                    msg += L(f' …앗! {name(n)}의 모습이 일그러진다… 환영이 풀렸다! 정체는 {"✨이로치 " if dsh else ""}{name(real)}(이)였다!',
-                             f' …Huh? {name(n)} is warping… the illusion breaks! It was a {"✨shiny " if dsh else ""}{name(real)}!')
+                    msg += L(f' …앗! {name(n)}의 모습이 일그러진다… 환영이 풀렸다! 정체는 {"✨" if dsh else ""}{name(real)}(이)였다!',
+                             f' …Huh? {name(n)} is warping… the illusion breaks! It was a {"✨" if dsh else ""}{name(real)}!')
                 elif r == 'caught' and ditto:
-                    msg += L(f' …어라? {name(n)}의 모습이 흐물흐물 녹아내린다… 정체는 {"✨이로치 " if dsh else ""}메타몽이었다!',
-                             f' …Huh? {name(n)} is melting away… it was a {"✨shiny " if dsh else ""}Ditto all along!')
+                    msg += L(f' …어라? {name(n)}의 모습이 흐물흐물 녹아내린다… 정체는 {"✨" if dsh else ""}메타몽이었다!',
+                             f' …Huh? {name(n)} is melting away… it was a {"✨" if dsh else ""}Ditto all along!')
                 if r == 'caught' and sum(st.get('egg_bag', {}).values()) > eggs0:
                     msg += L(' 풀숲에서 알도 하나 주웠다!', ' Found an egg in the grass too!')
                 if not st['wild']:  # 잡았거나 도망갔으면 메인으로
