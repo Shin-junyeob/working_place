@@ -1473,22 +1473,28 @@ def bag_items(st):
 def item_targets(st, key, query='', g=0):
     """그 아이템을 쓸 수 있는 포켓몬 [(가방 번호, 바꾸기 화면의 칸 번호들, 지금 쓸 수 있나, 못 쓰는 까닭)] — 레벨 높은 것부터,
     g 세대만(0 전체). 이름으로 찾으면 세대와 상관없이 개체값 높은 것부터(2026-12-14 사용자 — 물약 쓸 때 세대별로 넘기고, 찾으면 좋은 개체부터).
-    이상한사탕·물약은 진화할 수 있는 포켓몬(물약 몫은 화면·쓸 때 센다), 그 밖엔 change_options 에 그 아이템 칸이 있는 포켓몬(합체는 합체 상대가 가방에 있는 기본 포켓몬)."""
-    out, q = [], query.lower()
+    이상한사탕·물약은 진화할 수 있는 포켓몬(물약 몫은 화면·쓸 때 센다) — 찾기가 아니면 진화형을 아직 도감에 못 채운 것을 도감 순서로
+    맨 위에(2026-12-14 사용자 — 새 종부터 진화시키게), 그 밖엔 change_options 에 그 아이템 칸이 있는 포켓몬(합체는 합체 상대가 가방에 있는 기본 포켓몬)."""
+    out, q, have = [], query.lower(), set(st['caught']) | set(st.get('forms', []))
     top = opened_gen(st) if key in ('candy', 'potion') else 0  # 한 번만 — 포켓몬마다 다시 세면 1,040마리에 3.8초, 키마다 렉(2026-12-11 사용자)
     for i in bag_order(st, None, 2) if q else bag_order(st, g or None, 1):
         m = st['box'][i]
         if q not in name(m['id']).lower():  # 이름 찾기
             continue
         if key in ('candy', 'potion'):
-            if any(gen(c) <= top for c in evo_next(m['id'])):  # evolutions() 가 비지 않음과 같다(열린 세대 안의 다음 모습)
-                out.append((i, [], True, ''))
+            nxt = [c for c in evo_next(m['id']) if gen(c) <= top]  # evolutions() 가 비지 않음과 같다(열린 세대 안의 다음 모습)
+            if nxt:
+                out.append((i, [], True, '', any(c not in have for c in nxt)))
             continue
         opts = change_options(st, i)
         ks = [k for k, o in enumerate(opts) if o[1] == ('item', key) or o[1][0] == 'mon' and key == f'stone:{o[0]}']  # 합체 칸은 재료가 포켓몬
         if ks:
             ok = [k for k in ks if opts[k][2]]
             out.append((i, ks, bool(ok), '' if ok else opts[ks[0]][3]))
+    if key in ('candy', 'potion'):
+        if not q:  # 안정 정렬 — 새 진화가 있는 것은 도감 순(같은 종은 개체값 높은 것부터 — 어느 것을 진화시킬지 고르게), 나머지는 레벨 순 그대로
+            out.sort(key=lambda r: (0, sp(st['box'][r[0]]['id']), -sum(iv_of(st['box'][r[0]]))) if r[4] else (1, 0, 0))
+        out = [r[:4] for r in out]
     return out
 
 
@@ -4808,6 +4814,8 @@ def selftest():
     assert {i for i, *_ in item_targets(bg, 'candy')} == {0, 1} == {i for i, *_ in item_targets(bg, 'potion')}  # 진화할 수 있는 피카츄·캐터피 — 큐레무·제크로무는 아니다
     assert [(i, len(ks)) for i, ks, ok, _ in item_targets(bg, 'cap') if i == 1] == [(1, 2)]  # 캐터피는 공·방 두 칸 — 바꾸기 화면에서 고른다
     assert [i for i, *_ in item_targets(bg, 'candy', name(10)[:2])] == [1] and item_targets(bg, 'cap', '없는이름') == []  # 이름 찾기
+    nw = {**new_state(), 'caught': [25, 26, 10, 4], 'box': [{'id': 25, 'xp': 0, 'bxp': 5000}, {'id': 10, 'xp': 0}, {'id': 4, 'xp': 0}]}
+    assert [i for i, *_ in item_targets(nw, 'potion')] == [2, 1, 0]  # 진화형을 못 잡은 파이리·캐터피가 도감 순으로 먼저, 라이츄를 잡은 피카츄는 레벨이 높아도 뒤(2026-12-14 사용자)
     assert [i for i, *_ in item_targets(bg, 'potion', g=1)] == [i for i, *_ in item_targets(bg, 'potion') if gen(bg['box'][i]['id']) == 1]  # 세대 쪽
     iv2 = {**bg, 'box': bg['box'] + [{'id': 10, 'xp': 0, 'iv': [15] * 6}, {'id': 10, 'xp': 0, 'iv': [0] * 6}]}
     assert [sum(iv_of(iv2['box'][i])) for i, *_ in item_targets(iv2, 'potion', name(10)[:2], g=2)][:3:2] == [90, 0]  # 찾으면 세대 무시·개체값 높은 것부터
