@@ -493,11 +493,10 @@ def rebirth_goals(st):
     """환생 조건 [(이름, 지금, 목표)] — 도감(세대마다 REBIRTH_PCT % — 지금 값은 세대마다 목표까지만 더해, 모든 세대가 차야 목표에 닿는다) ·
     특수 모습(리전폼 잡기 + 메가·거다이맥스·합체 … 만들기, 전체 REBIRTH_PCT %) · 사천왕(1~GENS 세대) · 배틀 타워 최고 연승 ·
     연구 ★ · 훈장 · 리본 종류 · 레이드 포획 · 개체값 만점."""
-    caught, need = set(st['caught']) & set(DEX), {g: math.ceil(GEN_SIZE[g] * REBIRTH_PCT / 100) for g in range(1, GENS + 1)}
-    has = {g: sum(1 for n in caught if gen(n) == g) for g in need}
+    rg = rebirth_gens(st)
     fneed = math.ceil((len(FORMS) + len(SPECIALS)) * REBIRTH_PCT / 100)
     fhave = len(set(st.get('forms', [])) & set(FORMS)) + len(set(st.get('specials', [])) & set(SPECIALS))
-    return [(L('도감', 'Pokédex'), sum(min(has[g], k) for g, k in need.items()), sum(need.values())),
+    return [(L('도감', 'Pokédex'), sum(min(a, b) for _, a, b in rg), sum(b for *_, b in rg)),
             (L('특수 모습', 'Forms'), min(fhave, fneed), fneed),
             (L('사천왕', 'Leagues'), sum(1 for g in range(1, GENS + 1) if str(g) in st.get('league', {})), GENS),
             (L('배틀 타워', 'Tower'), min(tower_state(st)['best'], REBIRTH_TOWER), REBIRTH_TOWER),
@@ -506,6 +505,12 @@ def rebirth_goals(st):
             (L('리본 종류', 'Ribbon kinds'), min(len({r for m in st['box'] if not m.get('companion') for r in m.get('ribbons', [])}), REBIRTH_RIBBONS), REBIRTH_RIBBONS),
             (L('레이드 포획', 'Raid catches'), min(st.get('raids', 0), REBIRTH_RAIDS), REBIRTH_RAIDS),
             (L('개체값 만점', 'Perfect IVs'), min(sum(1 for m in st['box'] if m.get('iv') == [15] * 6), REBIRTH_PERFECT), REBIRTH_PERFECT)]
+
+
+def rebirth_gens(st):
+    """세대마다 (세대, 잡은 종, 환생 목표 — 그 세대 종의 REBIRTH_PCT %)."""
+    caught = set(st['caught']) & set(DEX)
+    return [(g, sum(1 for n in caught if gen(n) == g), math.ceil(GEN_SIZE[g] * REBIRTH_PCT / 100)) for g in range(1, GENS + 1)]
 
 
 def can_rebirth(st):
@@ -2094,7 +2099,7 @@ def big_art(n, cy, cx, rows, max_cols=None):
 
 
 WHEEL_STEP = 3  # 휠 한 번에 움직이는 줄
-WHEEL_VIEWS = ('trade', 'change', 'dex', 'badges', 'gyms', 'slotpick', 'bag', 'use', 'raids')  # 휠을 받는 목록 화면
+WHEEL_VIEWS = ('trade', 'change', 'dex', 'badges', 'gyms', 'slotpick', 'bag', 'use', 'raids', 'trainer')  # 휠을 받는 목록 화면
 
 
 def list_step(i, n, key, step=1, page=10):
@@ -2673,6 +2678,18 @@ def fold(text, width):
     return [x.replace('\xa0', ' ') for x in out + ([line] if line else [])]
 
 
+def pack(items, width, sep=' · '):
+    """[(글, 속성)] 조각을 sep 로 이어 width 칸 줄들로 — 조각은 가르지 않는다. 줄마다 [(글, 속성)](sep 는 흐리게)."""
+    out, line, used = [], [], 0
+    for text, a in items:
+        if line and used + memo_w(sep + text) > width:
+            out, line, used = out + [line], [], 0
+        if line:
+            line, used = line + [(sep, curses.A_DIM)], used + memo_w(sep)
+        line, used = line + [(text, a)], used + memo_w(text)
+    return out + ([line] if line else [])
+
+
 def para(scr, y, text, w, attr=0, x=1):
     """text 를 패널 폭에 맞춰 접어 y 줄부터 쓴다 — 다음 빈 줄 번호를 돌려준다(좁은 패널에서 잘리지 않게)."""
     for line in fold(text, max(10, w - x - 1)):
@@ -3164,7 +3181,6 @@ def main(scr):
             button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'trainer':  # 플레이어 정보(2026-11-11 사용자 — 환생에 필요해 넣음). 메인 맨 윗줄 클릭·t
             r, life, nb = run_stat(st), st.get('life', {}), st.get('rebirth', 0)
-            put(scr, 1, 1, msg or L('q 돌아가기', 'q back'), curses.A_DIM)
             put(scr, 2, 1, L('트레이너', 'Trainer'), curses.A_BOLD)
             if nb:
                 put(scr, 2, 11, '★' * min(nb, 10) + (f'{nb}' if nb > 10 else ''), gold)
@@ -3194,22 +3210,38 @@ def main(scr):
                     rows.append((L('동행', 'Companion'), [('✨' if m.get('shiny') else '') + mon_name(m) + (f'({name(m["id"])})' if m.get('nick') else '')
                                                          + f' Lv{box_level(m)} · ' + L(f'리본 {len(m.get("ribbons", []))}', f'{len(m.get("ribbons", []))} ribbons'),
                                                          L('모든 세대 체육관·사천왕에 나갈 수 있다', 'May enter any generation\'s gyms and leagues')]))
-            goals = rebirth_goals(st)
-            gl = [('✔ ' if a >= b else '') + f'{nm} {a}/{b}' for nm, a, b in goals]
-            rows.append((L('환생 조건', 'Rebirth'), [' · '.join(gl[k:k + 2]) for k in range(0, len(gl), 2)]))  # 둘씩 한 줄 — 아홉이라 회차 기록보다 위에(낮은 창에서 잘리지 않게)
+            # 환생 조건 — 도감 · 그 아래 세대별(2026-12-14 사용자) · 나머지는 폭에 맞춰 이어서. 채운 것은 녹색 ✔
+            ok = lambda nm, a, b: (f'✔ {nm} {a}/{b}', curses.color_pair(1)) if a >= b else (f'{nm} {a}/{b}', 0)  # noqa: E731
+            goals, rg = rebirth_goals(st), rebirth_gens(st)
+            done = '·'.join(str(g) for g, a, b in rg if a >= b)
+            gens_ = ([(L(f'✔ {done}세대', f'✔ Gen {done}'), curses.color_pair(1))] if done else []) + \
+                [(L(f'{g}세대 {a}/{b}', f'Gen {g} {a}/{b}'), 0) for g, a, b in rg if a < b]
+            rows.append((L('환생 조건', 'Rebirth'), [[ok(*goals[0]), (L(f'  세대마다 {REBIRTH_PCT}%', f'  {REBIRTH_PCT}% of each gen'), curses.A_DIM)]] +
+                         [[('  ', 0)] + ln for ln in pack(gens_, w - 6)] + pack([ok(*g_) for g_ in goals[1:]], w - 4)))
             hist = st.get('runs', [])[-3:]
             rows.append((L('회차 기록', 'Runs'), [L(f'{len(st.get("runs", [])) - len(hist) + k + 1}회차 {x["start"]} ~ {x["end"]}', f'Run {len(st.get("runs", [])) - len(hist) + k + 1} {x["start"]} ~ {x["end"]}')
                                                  for k, x in enumerate(hist)] + [L(f'{nb + 1}회차 {r["start"]} ~ 진행 중', f'Run {nb + 1} {r["start"]} ~ now')]))
-            y = 4
+            out = []  # 그릴 줄 — 섹션 머리줄은 글(가로선 위 제목), 나머지는 [(글, 속성)] 조각(2026-12-14 사용자 — 섹션을 뚜렷이)
             for head, lines in rows:
-                if y >= h - 3:
-                    break
-                put(scr, y, 1, head, curses.A_BOLD)
-                for ln in lines:
-                    if y >= h - 3:
-                        break
-                    put(scr, y, 12, fit(ln, w - 13))
-                    y += 1
+                out += [head] + [ln if isinstance(ln, list) else [(ln, 0)] for ln in lines]
+            room = max(1, h - 6)  # 3 ~ h-4 줄 — 넘치면 ↑↓·휠로 굴린다(환생 뒤엔 혜택·동행이 붙어 24줄에 안 들어간다)
+            top = max(0, min(top, len(out) - room))
+            more = len(out) > room
+            put(scr, 1, 1, msg or L('q 돌아가기' + (' · ↑↓ 넘기기' if more else ''), 'q back' + (' · ↑↓ scroll' if more else '')), curses.A_DIM)
+            for y, ln in enumerate(out[top:top + room], 3):
+                if isinstance(ln, str):
+                    put(scr, y, 1, '─' * (w - 2), curses.A_DIM)
+                    put(scr, y, 3, f' {ln} ', curses.A_BOLD)
+                    continue
+                x_ = 3
+                for text, a in ln:
+                    if x_ < w - 1:
+                        put(scr, y, x_, fit(text, w - 1 - x_), a)
+                    x_ += memo_w(text)
+            if top:
+                put(scr, 3, w - 3, '▲', curses.A_DIM)
+            if top + room < len(out):
+                put(scr, h - 4, w - 3, '▼', curses.A_DIM)
             x = 1
             if can_rebirth(st):
                 put(scr, h - 3, 1, fit(L('모두 채웠다 — 1마리와 함께 처음부터 다시 시작할 수 있다.', 'All done — start over with one Pokémon.'), w - 2), curses.color_pair(0) | curses.A_BOLD)
@@ -3935,6 +3967,8 @@ def main(scr):
                 list(FORMS) if info in FORMS else \
                 [n for n in DEX if gen(n) == gen(info)]  # 같은 세대(리전폼은 리전폼) 전부 앞뒤로 — 못 본 것은 실루엣(2026-11-11)
             info = seen[(seen.index(info) + (1 if key == curses.KEY_RIGHT else -1)) % len(seen)]
+        elif view == 'trainer' and key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):  # 넘칠 때 줄을 굴린다 — 끝은 그릴 때 맞춘다
+            top = max(0, top + {curses.KEY_UP: -step, curses.KEY_DOWN: step, curses.KEY_PPAGE: 6 - h, curses.KEY_NPAGE: h - 6}[key])
         elif lists and key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
             sel = list_step(sel, sel_n, key, step, h - 4)
         elif view == 'wild' and key in (curses.KEY_UP, curses.KEY_DOWN):  # ↑↓ 는 던질 볼을 바로 바꾼다, ←→ 는 던지기·도망(2026-11-10 사용자)
@@ -4154,7 +4188,7 @@ def main(scr):
         if view == 'wild' and not st['wild']:
             view = 'main'
         if act == 'trainer' and view == 'main':
-            view, msg, act = 'trainer', '', None
+            view, msg, act, top = 'trainer', '', None, 0
         if act == 'reborn_start' and view == 'trainer' and can_rebirth(st):
             view, pslot, query, pick_sort, sel, top, msg, searching, act = 'slotpick', -2, '', 1, 0, 0, '', False, None
         if act == 'reborn_do' and view == 'reborn':
@@ -4256,6 +4290,8 @@ def main(scr):
             elif view == 'gym' and back_to == 'raids':  # 레이드 목록의 그 모습 줄로
                 rows = raid_forms(st, rkind)
                 sel, top = rows.index(gsel[0]) if gsel[0] in rows else 0, 0
+            elif back_to == 'trainer':  # 환생 동행 고르기에서 — 그 목록이 굴린 top 이 트레이너 화면에 남지 않게
+                top = 0
             view = back_to
         elif isinstance(act, tuple) and act[0] == 'raidlist':  # [레이드] 안의 메가진화·거다이맥스·다른 모습 → 그 레이드 목록
             if raid_forms(st, act[1]):
@@ -5379,6 +5415,7 @@ def selftest():
               **fill(fneed), 'researched': list(DEX)[:REBIRTH_RESEARCH], 'badges': {b[0]: 'd' for b in BADGES[:REBIRTH_BADGES]}, 'raids': REBIRTH_RAIDS,
               'box': [{'id': 3, 'xp': 0, 'iv': [15] * 6, 'ribbons': list(RIBBONS)[:REBIRTH_RIBBONS]} for _ in range(REBIRTH_PERFECT)]}
         assert not can_rebirth(rb) and rebirth_goals(rb)[0][1:] == (sum(need.values()) - 1, sum(need.values()))  # 1세대 하나 모자람
+        assert rebirth_gens(rb) == [(g, k - (g == 1), k) for g, k in need.items()]  # 트레이너 화면의 세대별 줄
         rb['caught'] = part[1:] + [n for n in DEX if gen(n) == GENS and n not in part]  # 다른 세대를 넘치게 채워도 1세대 몫은 못 메운다
         assert not can_rebirth(rb) and rebirth_goals(rb)[0][1] == sum(need.values()) - 1
         rb['caught'] = part
@@ -5403,6 +5440,9 @@ def selftest():
     # 줄 접기: 폭 안에서 빈칸·쉼표 뒤에서 접고, '·' 는 앞 낱말에 붙인다(한글은 2칸)
     assert fold('약점 불꽃·비행·얼음·바위', 12) == ['약점 불꽃·', '비행·얼음·', '바위']  # 빈칸 없는 긴 목록도 '·' 뒤에서
     assert all(sum(map(memo.cw, x)) <= 30 for x in fold('반감 물·풀·전기·얼음·격투·독·땅·비행·에스퍼·벌레·바위·고스트 · 무효 노말', 30))
+    w_ = memo_w('ab · cd')  # 조각 잇기(트레이너 화면 환생 조건): 폭에 맞춰 줄을 바꾸고 조각은 가르지 않는다
+    assert pack([('ab', 1), ('cd', 2), ('e', 3)], w_) == [[('ab', 1), (' · ', curses.A_DIM), ('cd', 2)], [('e', 3)]]
+    assert pack([('ab', 1), ('cd', 2)], w_ - 1) == [[('ab', 1)], [('cd', 2)]] and pack([('abcdefgh', 0)], 3) == [[('abcdefgh', 0)]] and pack([], 9) == []
     assert fold('가나다 · 라마 · 바사', 12) == ['가나다 ·', '라마 · 바사'] and fold('a, b, c', 3) == ['a,', 'b,', 'c'] and fold('a, b, c', 4) == ['a,', 'b, c']
     assert all(sum(map(memo.cw, x)) <= 20 for x in fold('내 팀 메가니움 Lv39, 블레이범 Lv39, 장크로다일 Lv39, 토게틱 Lv27', 20))
     # 팀 칸은 남은 줄에 맞춘다 — 22줄 패널(아래 글 5줄)이면 칸 5줄·그림 3줄, 크면 그림 10줄까지(폭이 먼저 막는다), 좁으면 글만
