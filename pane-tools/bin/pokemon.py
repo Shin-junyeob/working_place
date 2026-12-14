@@ -13,7 +13,11 @@
   여섯, 0~15, roll_iv — 목록엔 % 만)이 달라 골라 키운다. 남는 것은 [박사에게] 보내면 급에 따라 몬스터볼 1~5개(dupe_balls) — [정리]는 같은 종 중
   개체값·경험치가 가장 좋은 것만 남기고 한꺼번에. 동료·팀·이로치·우두머리와 재료로 만든 모습(made — 합체·메가 등)은 보내지 않는다(send_away).
 - 물약 병(2026-12-14 사용자 — 전엔 동료 진화 경험치): 토큰이 빈 병에 POTION_MAX 까지 차고 넘친 토큰은 버려진다(potion · 가득 차면 소식 potion_full).
-  가방에서 물약 → 진화할 수 있는 포켓몬 아무나 → 그 진화 몫(STAGE_XP — 1→2단계 · 2→3단계)만큼 덜어 진화(use_potion, 동료면 단짝 리본).
+  가방에서 물약 → 진화할 수 있는 포켓몬 아무나 → 그 진화 몫(STAGE_XP — 1→2단계 · 2→3단계)만큼 덜어 진화(use_potion).
+- 야생 배틀·친밀도(2026-12-14 사용자): 풀숲에서 만나면(레이드 보스 빼고) 동료가 일대일 자동 배틀(wild_fight — 야생은 막 잡은 그 종의 레벨·개체값,
+  우두머리는 ALPHA_BOOST). 이겨야 볼을 던지고(포획 확률은 그대로), 지면 야생은 도망친다(본 것은 남는다). 동료가 없거나 배틀 자료가 없으면 배틀 없이.
+  친밀도는 포켓몬마다(m['friend'] — 동료를 바꿔도 남는다): 야생 승 +FRIEND_WIN · 패 +FRIEND_LOSE · 동료가 든 팀이 체육관·사천왕·타워·레이드를 이기면 +FRIEND_TEAM ·
+  일한 보상 +FRIEND_WORK · 동료일 때 알 부화 +FRIEND_HATCH. 단계 FRIEND_LV(10·25·45·70·100점) — 5단계면 단짝 리본(befriend), 능력치엔 상관없다. 메인·상세에 ♥♡.
   동료는 한 마리 — 그림·팀·환생 동행 등은 그대로고 진화와는 상관없다. 아직 안 열린 세대로의 진화는 그 세대가 열린 뒤. 갈래가 여럿이면 아직 가방에 없는 모습을 먼저 고른다.
 - 체육관·사천왕은 그 세대 포켓몬만 나간다(팀의 다른 세대는 빠진다) — 세대마다 팀을 새로 키운다. 상대는 레벨
   +OPP_LV_BONUS 와 개체값(체육관 7~14 · 사천왕 14 · 챔피언 15)을 가진다(_battle.py). 내 레벨은 진화 단계 + 배틀 경험치인데, 경험치로
@@ -454,8 +458,8 @@ RIBBONS = {**{f'champ{g}': (CHAMP_RIBBON.get(g, 'champion-ribbon'), f'{g}세대 
            'effort': ('effort-ribbon', '노력 리본', 'Effort Ribbon'),
            'rebirth': ('souvenir-ribbon', '환생 리본', 'Rebirth Ribbon')}
 def ribbon_how():
-    return L('사천왕·챔피언을 이긴 팀원 · 배틀 타워 21·49연승 · 레이드를 이긴 팀원 · 동료로 진화 · 개체값 여섯을 모두 15로',
-             'beat a league · Tower 21/49 wins · win a raid · evolve as partner · all six IVs at 15')
+    return L('사천왕·챔피언을 이긴 팀원 · 배틀 타워 21·49연승 · 레이드를 이긴 팀원 · 친밀도 5단계 · 개체값 여섯을 모두 15로',
+             'beat a league · Tower 21/49 wins · win a raid · friendship 5 · all six IVs at 15')
 
 
 def give_ribbon(st, idxs, key):
@@ -943,6 +947,54 @@ def set_partner(st, t, i):
     st['partner'] = i  # 진화 경험치는 물약 병으로 옮겨 동료와 상관없다(2026-12-14 사용자)
 
 
+FRIEND_LV = (10, 25, 45, 70, 100)  # 친밀도 1~5단계의 누적 점수 — 5단계면 단짝 리본, 능력치엔 상관없다(2026-12-14 사용자)
+FRIEND_WIN, FRIEND_LOSE, FRIEND_TEAM, FRIEND_WORK, FRIEND_HATCH = 2, 1, 3, 5, 2  # 동료가 받는 점수 — 야생 승·패 · 이긴 팀 · 일한 보상 · 부화(2026-12-14 사용자)
+
+
+def friend_lv(m):
+    """가방 포켓몬의 친밀도 단계 0~5 — 점수(m['friend'])는 포켓몬마다라 동료를 바꿔도 남는다(2026-12-14 사용자)."""
+    return sum(m.get('friend', 0) >= k for k in FRIEND_LV)
+
+
+def hearts(m):
+    return '♥' * friend_lv(m) + '♡' * (len(FRIEND_LV) - friend_lv(m))
+
+
+def befriend(st, k):
+    """지금 동료의 친밀도 +k — 5단계가 되면 단짝 리본 한 번(소식은 give_ribbon, 2026-12-14 사용자). 동료가 없으면 0."""
+    i = st['partner']
+    if i is None:
+        return 0
+    m = st['box'][i]
+    m['friend'] = m.get('friend', 0) + k
+    if friend_lv(m) >= len(FRIEND_LV):
+        give_ribbon(st, [i], 'partner')
+    return k
+
+
+def wild_fight(st, rng=random):
+    """야생과 동료의 일대일 자동 배틀(2026-12-14 사용자) — 야생은 막 잡은 그 종의 레벨(진화 단계 · 경험치 0)·개체값, 우두머리는 ALPHA_BOOST.
+    이기면 볼을 던질 수 있고(포획 확률은 그대로) 지면 야생은 도망친다(본 것은 남는다). (이겼나, 친밀도) ·
+    동료가 없거나 배틀 자료가 없거나 레이드 보스면 None — 배틀 없이 예전처럼 잡는다(막히지 않게)."""
+    w, i = st['wild'], st['partner']
+    if not BATTLE_DATA:
+        d = _battle.load()
+        if d:
+            BATTLE_DATA.append(d)
+    d = BATTLE_DATA[0] if BATTLE_DATA else None
+    if not w or w.get('raid') or i is None or not d:
+        return None
+    m, n = st['box'][i], w.get('form') or w['id']
+    if any(x not in d['stats'] or x not in d['types'] for x in (m['id'], n)):
+        return None
+    floor = max(IV_FLOOR if DEX[w['id']][5] else 0, ALPHA_IV if w.get('alpha') else 0)
+    foe = (n, box_level({'id': n}), roll_iv(rng, floor)) + alpha_x(w)
+    won = _battle.battle(d, fighters(st, [(i, m['id'], box_level(m))]), [foe], rng, log=False)[0]
+    if not won:
+        st['wild'] = None
+    return won, befriend(st, FRIEND_WIN if won else FRIEND_LOSE)
+
+
 def catch_chance(st, kind):
     """지금 야생에 kind 볼을 던졌을 때 잡힐 확률(0~1) — throw 와 같은 식. 레이드볼은 하이퍼볼과 같은 2배, 마스터볼은 1,
     우두머리는 절반, 전설·환상에 몬스터볼·슈퍼볼은 0(던질 수 없다)."""
@@ -1266,6 +1318,7 @@ def hatch(st, t, rng=random):
         research_bump(st, n, 'c')
         for key in ('seen', 'caught') + (('shiny',) if shiny else ()):
             _mark(st, key, n)
+        befriend(st, FRIEND_HATCH)  # 부화할 때 동료였던 포켓몬 친밀도(2026-12-14 사용자) — 막 태어나 동료가 된 것은 아님
         if st['partner'] is None:
             set_partner(st, t, len(st['box']) - 1)
         tell(st, 'hatch', f'{n}{"*" if shiny else ""}')  # 덤 볼은 없앴다(2026-12-07 사용자)
@@ -1326,6 +1379,7 @@ def reward(st, folder=feed.JOBS, today=None):
             got += 1
             tell(st, 'work', str(gain))
             bump(st, 'ship')
+            befriend(st, FRIEND_WORK)  # 일한 날마다 동료 친밀도(2026-12-14 사용자)
             k = streak(st, day)
             if k % STREAK_DAYS == 0:
                 st['extra'] += STREAK_BONUS
@@ -1693,16 +1747,13 @@ def use_candy(st, t, rng=random, i=None):
 
 def use_potion(st, t, i, rng=random):
     """물약 — 가방 i 번째가 진화할 수 있고 병에 그 진화 몫(need_xp)이 있으면 그만큼 덜어 진화. 진화한 번호 · 못 쓰면 None.
-    병은 쓸 때 정산한다(지금 양 − 몫, 기준 t). 동료를 진화시키면 단짝 리본(2026-12-14 사용자 — 동료 경험치를 물약 병으로 바꾸며)."""
+    병은 쓸 때 정산한다(지금 양 − 몫, 기준 t). 단짝 리본은 친밀도 5단계로 옮겼다(befriend, 2026-12-14 사용자)."""
     m = st['box'][i]
     if not evolutions(st, m['id'], m.get('shiny')) or potion(st, t) < need_xp(m['id']):
         return None
     st['potion'], st['potion_base'] = potion(st, t) - need_xp(m['id']), t
     st.pop('potion_full', None)  # 다시 가득 차면 또 알린다
-    n = _evolve(st, t, rng, i)
-    if i == st['partner']:
-        give_ribbon(st, [i], 'partner')  # 동료와 함께 진화 — 단짝 리본(사탕 진화는 아님)
-    return n
+    return _evolve(st, t, rng, i)
 
 
 def _evolve(st, t, rng, i=None):
@@ -2679,6 +2730,8 @@ def fight(st, t, d, g, i, rng=random, today=None):
         if won:
             research_bump(st, n if n in SPECIALS else sp(n), 'w')  # 특수 모습은 그 모습 도감에, 리전폼은 원래 종에
     day, first = today or datetime.now().astimezone().strftime('%Y-%m-%d'), False
+    if won and st['partner'] in [k for k, _, _ in team]:
+        befriend(st, FRIEND_TEAM)  # 동료가 이긴 팀에 있으면 친밀도(체육관·사천왕·타워·레이드, 2026-12-14 사용자)
     if won:
         bump(st, 'gym')
         run_stat(st)['wins'] += 1
@@ -3066,7 +3119,8 @@ def main(scr):
                 px = pic[5] + 3 if pic else 1
                 y = sy + (pr - 2) // 2  # 이름·게이지 두 줄은 그림 높이의 가운데에
                 nx = put(scr, y, px, L('동료 포켓몬', 'Partner'), gold) + 1  # 라벨은 이로치와 같은 금색(2026-12-14 사용자)
-                plabel = fit(('✨' if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f'  Lv.{box_level(m)}', max(4, x0 - nx - 2))
+                plabel = fit(('✨' if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f' Lv.{box_level(m)}', max(4, x0 - nx - 7)) + \
+                    ' ' + hearts(m)  # 친밀도 하트는 늘 보이게 이름 쪽을 줄인다 — 버튼 열 앞 한 칸까지(2026-12-14 사용자)
                 put(scr, y, nx, plabel, gold if m.get('shiny') else curses.A_BOLD)
                 btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(max(2, pr)))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
                 navbtns.append((y, nx, nx + memo_w(plabel), 'partner_pick', plabel))
@@ -3330,6 +3384,7 @@ def main(scr):
                 + (f'  ({name(m["id"])})' if m.get('nick') else '') + f'  Lv{box_level(m)}'
             put(scr, 2, 1, fit(head, w - 2), (gold if sh else 0) | curses.A_BOLD)
             put(scr, 3, 1, fit(iv_text(m), w - 2), curses.A_DIM)
+            put(scr, 4, 1, fit(L(f'친밀도 {hearts(m)}  {friend_lv(m)}단계 · {m.get("friend", 0)}점', f'Friend {hearts(m)}  Lv{friend_lv(m)} · {m.get("friend", 0)} pts'), w - 2))  # 2026-12-14 사용자
             put(scr, 5, 1, fit(L('증표  ', 'Mark     ') + (mark_name(mk) if mk else L('없음 — 야생이 드물게 달고 나온다', 'none — wild ones rarely carry one')), w - 2),
                 0 if mk else curses.A_DIM)
             put(scr, 6, 1, L(f'리본  {len(rs)}개', f'Ribbons  {len(rs)}'), 0 if rs else curses.A_DIM)
@@ -4386,6 +4441,12 @@ def main(scr):
                     msg = L(f'✨ 반짝반짝! 이로치 {name(got[0])}(이)가 튀어나왔다!', f'✨ Sparkle! A shiny {name(got[0])} jumped out!')
                 else:
                     msg = L(f'풀숲에서 {name(got[0])}(이)가 튀어나왔다!', f'{name(got[0])} jumped out of the tall grass!')
+                wd0 = st['wild']
+                fought = wild_fight(st) if got else None  # 동료가 야생과 먼저 싸운다 — 지면 도망쳐 메인에 한 줄(2026-12-14 사용자)
+                if fought:
+                    pn, wn = mon_name(st['box'][st['partner']]), ('✨' if wd0.get('shiny') and not wd0.get('disguise') else '') + name(got[0])
+                    msg = L(f'{pn}(이)가 이겼다! ♥+{fought[1]}', f'{pn} won! ♥+{fought[1]}') if fought[0] else \
+                        L(f'{pn}(이)가 졌다… 야생 {wn}(은)는 도망쳤다 ♥+{fought[1]}', f'{pn} lost… the wild {wn} fled ♥+{fought[1]}')
                 if st['wild']:  # 만남 화면으로 — 볼은 고르고 [던지기] 로 던진다
                     view, ball_pick, focus = 'wild', default_ball(st), 'throw_sel'
             elif act in ('throw', 'super', 'hyper', 'master') and st['wild']:
@@ -4531,7 +4592,36 @@ def selftest():
     if FORMS:  # 긴 이름도 개체값(%)은 늘 보인다 — 이름 끝을 줄인다
         bt = bag_text({'id': 10251, 'xp': 0, 'iv': [14, 15, 13, 14, 14, 14]}, 40)
         assert bt.endswith('93%') and '…' in bt and sum(map(memo.cw, bt)) <= 40
+    # 야생 배틀·친밀도(2026-12-14 사용자) — 가짜 배틀 자료로 승패를 정한다(동료 6 은 아주 세고 19 는 아주 약하다)
+    fd = {'stats': {6: [250] * 6, 19: [5] * 6, 25: [5] * 6, 150: [250] * 6}, 'types': {6: [10], 19: [1], 25: [13], 150: [14]}, 'eff': {}, 'tnames': {}}
+    saved_bd = BATTLE_DATA[:]
+    BATTLE_DATA[:] = [fd]
+    fw = {**new_state(), 'box': [{'id': 6, 'iv': [15] * 6}, {'id': 19, 'iv': [0] * 6}], 'partner': 0, 'wild': {'id': 19, 'balls': 3}, 'seen': [19]}
+    c0 = catch_chance(fw, 'ball')
+    assert wild_fight(fw, random.Random(1)) == (True, FRIEND_WIN) and fw['wild'] and fw['box'][0]['friend'] == FRIEND_WIN
+    assert catch_chance(fw, 'ball') == c0 == min(1.0, catch_rate(19)) and throw(fw, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught'
+    fl = {**new_state(), 'box': [{'id': 19, 'iv': [0] * 6}], 'partner': 0, 'wild': {'id': 150, 'balls': 3}, 'seen': [150]}  # 지면 도망 — 본 것은 남는다
+    assert wild_fight(fl, random.Random(1)) == (False, FRIEND_LOSE) and fl['wild'] is None and throw(fl, 0) is None and 150 in fl['seen'] and fl['box'][0]['friend'] == 1
+    nx = {**new_state(), 'wild': {'id': 19, 'balls': 3}}  # 동료 없음 · 레이드 보스 · 자료에 없는 종 → 배틀 없이 예전처럼
+    assert wild_fight(nx) is None and throw(nx, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught'
+    rd = {**fw, 'box': [{'id': 6}], 'partner': 0, 'wild': {'id': 150, 'balls': 3, 'raid': True}}
+    assert wild_fight(rd) is None and rd['wild'] and 'friend' not in rd['box'][0]
+    BATTLE_DATA[:] = []
+    real_load, _battle.load = _battle.load, lambda: None  # 배틀 자료를 아직 안 받았다
+    nd = {**new_state(), 'box': [{'id': 19}], 'partner': 0, 'wild': {'id': 25, 'balls': 3}}
+    assert wild_fight(nd) is None and nd['wild'] and throw(nd, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught'
+    _battle.load = real_load
+    BATTLE_DATA[:] = saved_bd
+    # 친밀도 단계 10·25·45·70·100 — 5단계면 단짝 리본 한 번(소식), 동료를 바꿔도 점수는 그 포켓몬에
+    assert [friend_lv({'friend': k}) for k in (0, 9, 10, 24, 25, 45, 69, 70, 99, 100, 500)] == [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5] and hearts({'friend': 45}) == '♥♥♥♡♡'
+    fr = {**new_state(), 'box': [{'id': 6, 'friend': 98}, {'id': 19}], 'partner': 0}
+    assert befriend(fr, 1) == 1 and 'partner' not in fr['box'][0].get('ribbons', []) and befriend(fr, 1) and fr['box'][0]['ribbons'] == ['partner']
+    assert [x['kind'] for x in fr['news']] == ['ribbon'] and befriend(fr, 5) and fr['box'][0]['ribbons'] == ['partner'] and len(fr['news']) == 1
+    fr['partner'] = 1
+    assert befriend(fr, FRIEND_HATCH) and fr['box'][1]['friend'] == 2 and fr['box'][0]['friend'] == 105 and befriend({**new_state()}, 3) == 0
+    assert memo_w(hearts({})) == len(FRIEND_LV)  # 하트는 cw 1칸씩 — 이름 줄 폭 계산과 같게
     class DittoRng:  # 메타몽을 뽑고, 피카츄로 변신, 이로치·우두머리는 아님
+
         def random(self): return 0.5
         def choices(self, seq, weights=None): return [DITTO]
         def choice(self, seq): return 25
@@ -4677,7 +4767,7 @@ def selftest():
     st['potion'], st['potion_base'], T = 0, t, t + 10**8
     assert potion(st, t + 149_999) == 149_999 and use_potion(st, t + 149_999, 0, rng) is None and st['box'][0]['id'] == 1  # 모자라면 그대로
     assert potion(st, T) == POTION_MAX and potion_full(st, T) and not potion_full(st, T + 1) and st['news'][-1]['kind'] == 'potion'  # 가득 차면 한 번 알린다
-    assert use_potion(st, T, 0, rng) == 2 and 2 in st['caught'] and 'partner' in st['box'][0]['ribbons']  # 동료를 진화시키면 단짝 리본
+    assert use_potion(st, T, 0, rng) == 2 and 2 in st['caught'] and 'partner' not in st['box'][0].get('ribbons', [])  # 단짝 리본은 물약 진화가 아니라 친밀도 5단계(2026-12-14 사용자)
     assert (st['potion'], st['potion_base'], potion(st, T + 7)) == (POTION_MAX - 150_000, T, POTION_MAX - 149_993) and 'potion_full' not in st  # 다시 차면 또 알린다
     # 이상해풀이 가방에 있어도 이상해씨는 진화한다(같은 모습 둘 — 중복 포획부터) · 동료가 아닌 포켓몬에 써도 동료는 그대로, 리본도 없다
     bar_st = new_state()
@@ -4823,9 +4913,10 @@ def selftest():
     assert join_art(ja, jb) == ('six', 2, 1, ('b', 'p'), 'B', 3, 1, [(4, 1, 'P')]) and join_art(None, jb) == jb
     assert join_art(join_art(ja, jb), ('six', 7, 1, 'w', 'W', 2, 2))[7] == [(4, 1, 'P'), (7, 1, 'W')]  # 배지·동료·야생 셋도
     assert join_art(('kitty', 2, 1, 7, b'B', 3, 1), ('kitty', 4, 1, 9, b'P', 2, 2))[7] == [(4, 1, 9, b'P', 2, 2)]
-    rw = new_state()
+    rw = {**new_state(), 'box': [{'id': 1}], 'partner': 0}
     rw['reward_since'] = '2026-10-01'
     assert reward(rw, jd) == 1 and rw['extra'] == WORK_EXPLORES and rw['super'] == 0 and reward(rw, jd) == 0  # 21일만, 하루 한 번
+    assert rw['box'][0]['friend'] == FRIEND_WORK  # 일한 보상 → 동료 친밀도(2026-12-14 사용자)
     job('b', [(day2, '배포 완료')])
     feed._cache.clear()
     assert reward(rw, jd) == 1 and rw['extra'] == 2 * WORK_EXPLORES and not rw['eggs']  # 22일 — 연속 2일, 알은 아직
@@ -4972,6 +5063,10 @@ def selftest():
     eg['eggs'], balls0 = eg['eggs'][:1], (eg['balls'], eg['super'], eg['hyper'], eg['master'])
     assert hatch(eg, 1000 + need, type('R', (), {'random': lambda s: 0.0})()) == [(152, True)]  # 고른 종 그대로 · 이로치 · 개체값 바닥값
     assert eg['box'][-1] == {'id': 152, 'iv': [IV_FLOOR] * 6, 'shiny': True}
+    hb = {**new_state(), 'box': [{'id': 1}], 'partner': 0, 'eggs': [{'id': 152, 'base': 0, 'need': 1, 'km': 5}]}  # 부화 → 동료 +2, 새로 난 것은 0
+    assert hatch(hb, 5) and hb['box'][0]['friend'] == FRIEND_HATCH and 'friend' not in hb['box'][1]
+    hn = {**new_state(), 'eggs': [{'id': 152, 'base': 0, 'need': 1, 'km': 5}]}  # 동료가 없으면 — 태어나 동료가 되지만 점수는 없다
+    assert hatch(hn, 5) and hn['partner'] == 0 and 'friend' not in hn['box'][0]
     assert 152 in eg['caught'] and 152 in eg['shiny'] and not eg['eggs'] and eg['news'][-1]['kind'] == 'hatch' and eg['news'][-1]['arg'] == '152*'
     assert (eg['balls'], eg['super'], eg['hyper'], eg['master']) == balls0 and ball_name('balls', '2') == ('몬스터볼 2개', '2 Poké Balls')  # 덤 볼 없음
     # 일한 보상: 평일 +1 · 일한 토요일(11/7) +2 에 연속 하루 · 쉰 일요일(11/8)은 건너뜀 → 5일째(11/6)·10일째(11/12)에 +5
@@ -5167,11 +5262,16 @@ def selftest():
     assert fight(gs, ENCOUNTER_EVERY, gd, 1, 0)[0] is None and gs['used'] == 0  # 탐색 기회 1번뿐
     assert fight(gs, 4 * ENCOUNTER_EVERY, gd, 2, 0)[0] is None and gs['used'] == 0  # 꼬부기(1세대)만 있는 팀은 2세대 체육관에 못 나간다
     assert team_of(gs, 2) == [] and team_of(gs, 1)[0][1] == 7 and fighters(gs, team_of(gs, 1))[0][2] == (0,) * 6
+    p0, gs['partner'] = gs['partner'], 0
     won, ev, first = fight(gs, 4 * ENCOUNTER_EVERY, gd, 1, 0, random.Random(1), today='2026-10-21')
+    assert gs['box'][0]['friend'] == FRIEND_TEAM  # 동료가 이긴 팀에 있다 → +3(2026-12-14 사용자)
     assert won and first and gs['gym'] == {'gym:1-0': '2026-10-21'} and (gs['hyper'], gs['candy']) == (0, 1) and gs['used'] == GYM_COST  # 첫 승 → 이상한사탕(2026-12-07)
     assert gs['box'][0]['bxp'] == 3000 + GYM_WIN_XP and ev[0][0] == 'send' and fight_line(ev[-1])
+    gs['partner'] = 1  # 팀 밖의 동료는 이겨도 점수 없음
     won, ev, first = fight(gs, 4 * ENCOUNTER_EVERY, gd, 1, 0, random.Random(1))
     assert won and not first and gs['candy'] == 1  # 다시 이기면 이상한사탕은 없다(처음 한 번만)
+    assert gs['box'][0]['friend'] == FRIEND_TEAM and 'friend' not in gs['box'][1]
+    gs['partner'] = p0
     assert fight_state(ev, len(ev))['foe'][1] == 0
     gs['gym'].update({f'gym:1-{i}': '2026-10-21' for i in range(8)})
     gs['eggs'], eggs = [{'id': 1, 'base': 0, 'need': 1 << 40}] * EGG_MAX, sum(gs.get('egg_bag', {}).values())  # 부화 칸이 다 차 있어도
