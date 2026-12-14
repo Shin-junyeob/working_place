@@ -584,7 +584,7 @@ def egg_image(km, height, kind='six'):
     return _sprites[key]
 
 
-STRIP_VER = 1  # 훈장·배지 그림 만드는 법(strip·grid·outline·charm_numeral)을 바꾸면 올린다 — 디스크에 둔 옛 그림을 버린다
+STRIP_VER = 2  # 훈장·배지 그림 만드는 법(strip·grid·outline·charm_numeral)을 바꾸면 올린다 — 디스크에 둔 옛 그림을 버린다
 _building = set()
 
 
@@ -631,24 +631,30 @@ def strip_image(ids, height, kind='six', per_row=0, wait=False):
 
 
 ROMAN = ('I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX')
-GLYPH = {'I': ['#'] * 5, 'V': ['#.#'] * 4 + ['.#.'], 'X': ['#.#', '#.#', '.#.', '#.#', '#.#']}  # 3×5 도트 — 로마 숫자에 쓰는 셋만
+GLYPH = {'I': ['#'] * 7, 'V': ['#...#', '#...#', '#...#', '.#.#.', '.#.#.', '..#..', '..#..'],
+         'X': ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#']}  # 5×7 도트 — 로마 숫자에 쓰는 셋만(3×5 는 V 가 U 처럼 보였다)
+# 부적은 CHARM_UP 배로 늘린 캔버스에, 숫자는 한 도트를 CHARM_DOT 픽셀로·테두리 CHARM_EDGE 픽셀 — 그림 높이의 반쯤(2026-12-14 사용자: 너무 작아 안 보였다)
+CHARM_UP, CHARM_DOT, CHARM_EDGE, CHARM_VER = 2, 3, 2, 2
 
 
 def charm_numeral(px, g, gold=(255, 196, 32, 255), edge=(70, 40, 0, 255)):
-    """빛나는 부적 그림(RGBA 행렬)의 별 가운데 — 가장 넓은 줄의 가운데 — 에 g 세대 로마 숫자를 금색·어두운 테두리로(2026-11-09 사용자)."""
-    px = crop(px)
-    cols = [GLYPH[c] for c in ROMAN[g - 1]]
-    w = sum(len(c[0]) for c in cols) + len(cols) - 1
+    """빛나는 부적 그림(RGBA 행렬)을 CHARM_UP 배로 늘리고 별 가운데 — 가장 넓은 줄의 가운데 — 에 g 세대 로마 숫자를 금색·어두운
+    테두리로(2026-11-09 사용자). 그림 밖으로 나가지 않게 안쪽으로 당긴다(별이 오른쪽이라 VIII 끝이 잘렸다)."""
+    px = [[c for c in r for _ in range(CHARM_UP)] for r in crop(px) for _ in range(CHARM_UP)]
     mask, x = set(), 0
-    for c in cols:
+    for c in (GLYPH[c] for c in ROMAN[g - 1]):
         mask |= {(x + i, j) for j, row in enumerate(c) for i, ch in enumerate(row) if ch == '#'}
         x += len(c[0]) + 1
+    mask = {(i * CHARM_DOT + a, j * CHARM_DOT + b) for i, j in mask for a in range(CHARM_DOT) for b in range(CHARM_DOT)}
+    w, h = max(i for i, _ in mask) + 1, max(j for _, j in mask) + 1
     span = lambda r: [i for i, c in enumerate(r) if c[3] > 127]  # noqa: E731
     cy = max(range(len(px)), key=lambda j: len(span(px[j])))
     cx = (span(px[cy])[0] + span(px[cy])[-1]) // 2
-    x0, y0 = cx - w // 2, cy - 2
+    x0 = max(CHARM_EDGE, min(cx - w // 2, len(px[0]) - w - CHARM_EDGE))
+    y0 = max(CHARM_EDGE, min(cy - h // 2, len(px) - h - CHARM_EDGE))
     out = [list(r) for r in px]
-    for (i, j) in {(i + di, j + dj) for i, j in mask for di in (-1, 0, 1) for dj in (-1, 0, 1)} - mask:
+    e = range(-CHARM_EDGE, CHARM_EDGE + 1)
+    for (i, j) in {(i + di, j + dj) for i, j in mask for di in e for dj in e} - mask:
         if 0 <= y0 + j < len(out) and 0 <= x0 + i < len(out[0]):
             out[y0 + j][x0 + i] = edge
     for i, j in mask:
@@ -661,6 +667,8 @@ def _local(n):
     """받아 둔 그림 파일 경로. 없으면 뒤에서 받기 시작하고 None — 허브가 멈추지 않게.
     'item:shiny-charm-<세대>' 는 받은 빛나는 부적에 로마 숫자를 얹어 만들어 둔다(charm_numeral)."""
     path = f'{SPRITES}/{_src(n)}.png'
+    if isinstance(n, str) and n.startswith('item:shiny-charm-'):  # 만든 그림 — 만드는 법(CHARM_VER)이 바뀌면 새 이름으로 다시
+        path = path[:-4] + f'.v{CHARM_VER}.png'
     if os.path.exists(path):
         return path
     if isinstance(n, str) and n.startswith('item:shiny-charm-'):
