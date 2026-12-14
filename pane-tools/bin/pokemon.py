@@ -467,7 +467,7 @@ NICK_MAX = 12  # 닉네임 최대 글자 수
 # 2026-12-14 사용자 — 진화로만 얻는 종(새 회차마다 414번, 동료 경험치로 약 81일) 때문에 도감은 세대마다 · 특수 모습은 전체 REBIRTH_PCT %,
 # 대신 진화와 무관한 조건을 더했다(회차마다 다시 센다): 연구 ★ · 훈장 · 리본 종류(동행 것은 빼고) · 레이드 포획 · 개체값 만점.
 REBIRTH_TOWER, REBIRTH_SHINY_CAP, REBIRTH_ALPHA = 100, 5, 2
-REBIRTH_PCT, REBIRTH_RESEARCH, REBIRTH_BADGES, REBIRTH_RIBBONS, REBIRTH_RAIDS, REBIRTH_PERFECT = 90, 200, 45, 10, 10, 30  # 훈장 45 = 100% 훈장(세대 완성 9 · 리전폼 완성) 빼고 전부
+REBIRTH_PCT, REBIRTH_RESEARCH, REBIRTH_BADGES, REBIRTH_RIBBONS, REBIRTH_RAIDS, REBIRTH_PERFECT = 90, 200, 46, 10, 10, 30  # 훈장 46 = 100% 훈장(세대 완성 9 · 리전폼 완성) 빼고 전부
 REBIRTH_SUPPLY = (('master', 1), ('hyper', 5))
 KEEP_ON_REBIRTH = ('used', 'extra', 'rewarded', 'reward_since', 'super_earned', 'weekly', 'habitat', 'forms_boxed', 'news', 'life', 'runs', 'acq2', 'daily')  # acq2: 획득 재설계 이전은 한 번만
 
@@ -582,19 +582,34 @@ def _final_evolved(st):
     return sum(1 for m in st['box'] if not evo_next(m['id']) and depth(m['id']) > 0)
 
 
+# 볼 훈장(2026-12-14 사용자 — 잡은 마릿수 · 일한 날 · 하이퍼볼 교환 훈장을 바꿈) 번호 → (기록, 칸, 목표):
+# 이번 회차에 던진 볼(throw) · 바꾼 볼(exchange — 'bp' 는 쓴 BP) · 박사에게 보낸 마릿수('sent', 칸 없음)
+BALL_GOALS = {'catch_ball': ('thrown', 'balls', 200), 'catch_super': ('thrown', 'super', 100), 'catch_hyper': ('thrown', 'hyper', 20),
+              'catch_master': ('thrown', 'master', 10), 'trade_poke': ('sent', None, 200), 'trade_super': ('swaps', 'balls', 100),
+              'trade_hyper': ('swaps', 'super', 50), 'trade_master': ('swaps', 'hyper', 10), 'trade_bp': ('swaps', 'bp', 500)}
+
+
+def ball_goal(st, b):
+    """볼 훈장의 진행 (지금, 목표)."""
+    rec, k, n = BALL_GOALS[b]
+    return (st.get(rec, 0) if k is None else st.get(rec, {}).get(k, 0)), n
+
+
 # 훈장 (번호, 한국어, 영어, 조건) — 업적. 체육관에서 이겨 받는 것은 '배지'(st['gym'])로 따로다
-BADGES = [('catch1', '첫 포획', 'First catch', lambda st: len(st['caught']) >= 1)] + \
-    [(f'catch{k}', f'{k}마리', f'{k} caught', (lambda k: lambda st: len(st['caught']) >= k)(k)) for k in (10, 50, 100, 500)] + \
+BADGES = [(b, ko, en, (lambda b: lambda st: ball_goal(st, b)[0] >= BALL_GOALS[b][2])(b)) for b, ko, en in (
+    ('catch_ball', '몬스터볼 200회 사용', '200 Poké Balls thrown'), ('catch_super', '슈퍼볼 100회 사용', '100 Great Balls thrown'),
+    ('catch_hyper', '하이퍼볼 20회 사용', '20 Ultra Balls thrown'), ('catch_master', '마스터볼 10회 사용', '10 Master Balls thrown'))] + \
     [(f'gen{g}', f'{g}세대 완성', f'Gen {g} done', (lambda g: lambda st: g in GEN_SIZE and gen_done(st, g))(g)) for g in range(1, 10)] + [
     ('shiny1', '첫 이로치', 'First shiny', lambda st: len(st['shiny']) >= 1),
     ('shiny5', '이로치 5', '5 shinies', lambda st: len(st['shiny']) >= 5),
     ('legend', '첫 전설', 'First legendary', lambda st: any(DEX[n][5] == 1 for n in st['caught'])),
     ('myth', '첫 환상', 'First mythical', lambda st: any(DEX[n][5] == 2 for n in st['caught'])),
     ('evo1', '첫 진화', 'First evolution', lambda st: st['evolved'] >= 1),
-    ('final10', '최종 진화 10', '10 fully evolved', lambda st: _final_evolved(st) >= 10),
-    ('super1', '첫 일한 날', 'First work day', lambda st: (st['super_earned'] or 0) >= 1),
-    ('super10', '일한 날 10', '10 work days', lambda st: (st['super_earned'] or 0) >= 10),
-    ('hyper1', '하이퍼볼 교환', 'Ultra Ball trade', lambda st: st['exchanged'] >= 1)] + \
+    ('final10', '최종 진화 10', '10 fully evolved', lambda st: _final_evolved(st) >= 10)] + \
+    [(b, ko, en, (lambda b: lambda st: ball_goal(st, b)[0] >= BALL_GOALS[b][2])(b)) for b, ko, en in (
+        ('trade_poke', '포켓몬→몬스터볼 교환 200회', '200 Pokémon to Poké Balls'), ('trade_super', '몬스터볼→슈퍼볼 교환 100회', '100 Great Ball swaps'),
+        ('trade_hyper', '슈퍼볼→하이퍼볼 교환 50회', '50 Ultra Ball swaps'), ('trade_master', '하이퍼볼→마스터볼 교환 10회', '10 Master Ball swaps'),
+        ('trade_bp', 'BP 교환 500', '500 BP spent on balls'))] + \
     [(f'conquer{g}', f'{g}세대 지방 정복', f'Gen {g} gyms cleared',
       (lambda g: lambda st: all(f'gym:{g}-{i}' in st.get('gym', {}) for i in range(8)))(g)) for g in range(1, 10)] + \
     [(f'champ{g}', f'{g}세대 챔피언', f'Gen {g} champion', (lambda g: lambda st: str(g) in st.get('league', {}))(g))
@@ -617,7 +632,7 @@ def badge_name(bid):
     if bid.startswith('gym:'):
         g, i = map(int, bid[4:].split('-'))
         return L(f'{g}세대 {i + 1}관 배지', f'Gen {g} gym {i + 1} badge')
-    return next(L(ko, en) for b, ko, en, _ in BADGES if b == bid)
+    return next((L(ko, en) for b, ko, en, _ in BADGES if b == bid), bid)  # 지운 훈장(옛 소식에 남은 번호)은 번호 그대로
 
 
 def check_badges(st, today=None):
@@ -731,7 +746,7 @@ def total_tokens(root=ROOT):
 def new_state():
     return {'used': 0, 'box': [], 'partner': None, 'base': 0, 'seen': [], 'caught': [], 'wild': None, 'balls': 0,
             'super': 0, 'hyper': 0, 'master': 0, 'shiny': [], 'rewarded': [], 'reward_since': None, 'news': [],
-            'badges': {}, 'charms': [], 'evolved': 0, 'exchanged': 0, 'thrown': {}, 'super_earned': None, 'eggs': [], 'showcase': [],
+            'badges': {}, 'charms': [], 'evolved': 0, 'thrown': {}, 'swaps': {}, 'super_earned': None, 'eggs': [], 'showcase': [],
             'gym': {}, 'team': [], 'league': {}, 'weekly': None, 'candy': 0, 'forms': [], 'forms_seen': [],
             'research': {}, 'researched': [], 'raid': None, 'items': {}, 'specials': []}  # forms_boxed 는 load 가 처음 옮길 때 적는다
 
@@ -747,6 +762,9 @@ def load(root=ROOT):
         if isinstance(e, ValueError) and not os.path.exists(f'{root}/pokemon.json.bad'):
             shutil.copy(f'{root}/pokemon.json', f'{root}/pokemon.json.bad')
         return {**new_state(), '_broken': True}  # save() 가 이 상태는 쓰지 않는다 — 파일이 다시 읽히면 그대로 이어진다
+    ids = {b for b, *_ in BADGES}  # 지운 훈장(2026-12-14 사용자)은 옛 저장에서 뺀다 — 훈장 수·장식 그림이 깨지지 않게(체육관 배지는 그대로)
+    st['badges'] = {b: d for b, d in st['badges'].items() if b in ids}
+    st['showcase'] = [b for b in st['showcase'] if b in ids or b.startswith('gym:')]
     if not st.get('forms_boxed'):  # 리전폼이 가방에 들어가기 전(2026-10-28)에 잡은 것 — 한 번만 가방에 넣는다(개체값은 아래에서)
         inbag = {m['id'] for m in st['box']}
         st['box'] += [{'id': p, 'xp': 0} for p in st.get('forms', []) if p in FORMS and p not in inbag]
@@ -1013,14 +1031,14 @@ def trade_lock(st, k):
 
 
 def exchange(st, k):
-    """TRADES[k] 한 번 — 낼 볼 cost 개 → 받을 볼 1개. 바꿨으면 True(잠겼거나 모자라면 False). 하이퍼볼로 바꾸면 'hyper1' 훈장이 센다."""
+    """TRADES[k] 한 번 — 낼 볼 cost 개 → 받을 볼 1개. 바꿨으면 True(잠겼거나 모자라면 False). 교환 훈장이 낸 것마다 센다(swaps — BP 는 쓴 BP)."""
     src, dst, cost = TRADES[k]
     if trade_lock(st, k) or st.get(src, 0) < cost:
         return False
     st[src] -= cost
     st[dst] += 1
-    if dst == 'hyper':
-        st['exchanged'] = st.get('exchanged', 0) + 1
+    sw = st.setdefault('swaps', {})
+    sw[src] = sw.get(src, 0) + (cost if src == 'bp' else 1)
     return True
 
 
@@ -1914,11 +1932,11 @@ def info_pic(scr, sid, gray, y, x, width, room, key):
 SHOWCASE_MAX = 12  # 2026-11-05 사용자: 메인 맨 위 한 줄에 12개까지
 # 훈장 → PokeAPI 도구 그림(sprites/items/<이름>.png) — 2026-10-21 미리보기로 보여 드린 짝. 지방 정복은 그 지방 이야기의
 # 상징물(처음엔 8관 배지 그림을 썼더니 훈장과 배지가 같은 그림이 됐다).
-MEDAL_ART = {'catch1': 'poke-ball', 'catch10': 'great-ball', 'catch50': 'ultra-ball', 'catch100': 'luxury-ball',
-             'catch500': 'master-ball', **{f'gen{g}': f'shiny-charm-{g}' for g in range(1, 10)},  # 세대 완성 = 빛나는 부적 + 금색 로마 숫자(_pokedata.charm_numeral, 2026-11-09 사용자)
+MEDAL_ART = {'catch_ball': 'poke-ball', 'catch_super': 'great-ball', 'catch_hyper': 'ultra-ball', 'catch_master': 'master-ball',
+             'trade_poke': 'lapoke-ball', 'trade_super': 'lagreat-ball', 'trade_hyper': 'laultra-ball', 'trade_master': 'premier-ball',
+             'trade_bp': 'beast-ball', **{f'gen{g}': f'shiny-charm-{g}' for g in range(1, 10)},  # 세대 완성 = 빛나는 부적 + 금색 로마 숫자(_pokedata.charm_numeral, 2026-11-09 사용자)
              'shiny1': 'star-piece', 'shiny5': 'comet-shard', 'legend': 'red-chain', 'myth': 'gracidea',
-             'evo1': 'rare-candy', 'final10': 'exp-share', 'super1': 'nugget', 'super10': 'big-nugget',
-             'hyper1': 'gold-bottle-cap', 'conquer1': 'poke-flute', 'conquer2': 'rainbow-wing', 'conquer3': 'red-orb',
+             'evo1': 'rare-candy', 'final10': 'exp-share', 'conquer1': 'poke-flute', 'conquer2': 'rainbow-wing', 'conquer3': 'red-orb',
              'conquer4': 'adamant-orb', 'conquer5': 'light-stone', 'conquer6': 'zygarde-cube', 'conquer7': 'sun-flute',
              'conquer8': 'rusted-sword', 'conquer9': 'scarlet-book', 'champ1': 'relic-copper', 'champ2': 'relic-silver',
              'champ3': 'relic-gold', 'champ4': 'relic-vase', 'champ5': 'relic-band', 'champ6': 'relic-statue',
@@ -2229,16 +2247,15 @@ def join_art(a, b):
 
 def badge_goal(st, b):
     """못 받은 배지의 진행 (지금, 목표) — 셀 수 없는 것(첫 전설 등)은 None."""
-    if b.startswith('catch'):
-        return len(st['caught']), int(b[5:])
+    if b in BALL_GOALS:
+        return ball_goal(st, b)
     if b.startswith('research'):
         return len(st.get('researched', [])), int(b[8:])
     if b.startswith('gen'):
         g = int(b[3:])
         return (sum(1 for n in st['caught'] if gen(n) == g), GEN_SIZE[g]) if g in GEN_SIZE else None
     return {'shiny1': (len(st['shiny']), 1), 'shiny5': (len(st['shiny']), 5), 'evo1': (st['evolved'], 1),
-            'final10': (_final_evolved(st), 10), 'super1': (st['super_earned'] or 0, 1),
-            'super10': (st['super_earned'] or 0, 10), 'hyper1': (st['exchanged'], 1),
+            'final10': (_final_evolved(st), 10),
             **{f'tower{k}': (st.get('tower', {}).get('best', 0), k) for k in (7, 21, 49, 100)}}.get(b)
 
 
@@ -2261,7 +2278,7 @@ def draw_showcase(scr, st, y, w):
 
 MEDAL_GROUPS = [  # 훈장 화면 왼쪽 분류 (한국어, 영어, 훈장 번호 앞부분들) — 어디에도 안 맞는 새 훈장은 '기타'로
     ('포획', 'Catches', ('catch',)), ('도감', 'Pokédex', ('gen',)), ('이로치', 'Shinies', ('shiny',)),
-    ('전설·환상', 'Legends', ('legend', 'myth')), ('진화', 'Evolution', ('evo', 'final')), ('볼', 'Balls', ('super', 'hyper')),
+    ('전설·환상', 'Legends', ('legend', 'myth')), ('진화', 'Evolution', ('evo', 'final')), ('볼', 'Balls', ('trade',)),
     ('지방 정복', 'Conquests', ('conquer',)), ('챔피언', 'Champions', ('champ',)),
     ('특수 모습', 'Forms', ('form', 'fuse', 'mega', 'gmax')), ('연구', 'Research', ('research',)),
     ('배틀·레이드', 'Battles', ('alpha', 'raid', 'tower'))]
@@ -4408,6 +4425,11 @@ def selftest():
     assert load(ob)['thrown'] == {'balls': 200, 'super': 100, 'hyper': 20} and all(trade_lock(load(ob), k) is None for k in range(len(TRADES)))
     save({**new_state(), 'thrown': {'balls': 3}}, ob)
     assert load(ob)['thrown'] == {'balls': 3} and trade_lock(load(ob), 0) == ('balls', 200, 3) and new_state()['thrown'] == {}
+    # 지운 훈장(2026-12-14 사용자)은 불러올 때 받은 것·장식에서 빠진다 — 체육관 배지 장식은 그대로 · 옛 소식의 번호는 이름 대신 번호로
+    save({**new_state(), 'badges': {'catch1': 'd', 'super10': 'd', 'catch_ball': 'd'}, 'gym': {'gym:1-0': 'd'},
+          'showcase': ['catch1', 'gym:1-0', 'catch_ball', 'hyper1'], 'exchanged': 3}, ob)
+    lo = load(ob)
+    assert lo['badges'] == {'catch_ball': 'd'} and lo['showcase'] == ['gym:1-0', 'catch_ball'] and lo['swaps'] == {} and badge_name('super1') == 'super1'
     assert tickets(st, t) == 1
     rng = random.Random(7)
     n, k = explore(st, t, rng)
@@ -4724,7 +4746,7 @@ def selftest():
     ex = {**new_state(), 'thrown': dict(TRADE_UNLOCK.values())}  # 칸이 다 열린 저장
     ex['balls'], ex['super'], ex['hyper'] = 12, 9, 4
     assert exchange(ex, 0) and (ex['balls'], ex['super']) == (7, 10) and exchange(ex, 1) and (ex['super'], ex['hyper']) == (0, 5)
-    assert ex['exchanged'] == 1 and exchange(ex, 2) and (ex['hyper'], ex['master']) == (0, 1) and not exchange(ex, 2) and not exchange(ex, 1)
+    assert ex['swaps'] == {'balls': 1, 'super': 1} and exchange(ex, 2) and (ex['hyper'], ex['master']) == (0, 1) and not exchange(ex, 2) and not exchange(ex, 1)
     # BP 상점: BP 2 → 슈퍼볼 · BP 20 → 하이퍼볼, BP 가 없던 저장 파일도 그대로 '모자람'
     assert not exchange(ex, 3) and not exchange(ex, 4)
     ex['bp'] = 21
@@ -4741,6 +4763,7 @@ def selftest():
     assert [throw(tc, 0, r95), throw(tc, 0, r95), throw(tc, 0, r95, 'super')] == ['missed', 'missed', 'caught'] and tc['thrown'] == {'balls': 2, 'super': 1}
     ex['bp'] = 2
     assert exchange(ex, 3) and (ex['bp'], ex['super']) == (0, 1) and ball_name('bp', 20) == ('20 BP', '20 BP')
+    assert ex['swaps'] == {'balls': 1, 'super': 1, 'hyper': 1, 'bp': 22}  # 교환 훈장: 낸 볼마다 1 · BP 는 쓴 만큼(20 + 2)
     # 슈퍼볼 보상: 내보낸 일(push·PR·배포)이 있는 날마다 1개(하루 1개), 켠 날 전은 주지 않는다
     jd = tempfile.mkdtemp()
     def job(j, rows):
@@ -4860,12 +4883,18 @@ def selftest():
     bd = new_state()
     bd['caught'], bd['shiny'] = [n for n in DEX if gen(n) == 1], [1]
     got = check_badges(bd, today='2026-10-21')
-    assert {'catch1', 'catch10', 'catch50', 'catch100', 'gen1', 'shiny1', 'legend', 'myth'} <= set(got) and 'catch500' not in got
+    assert {'gen1', 'shiny1', 'legend', 'myth'} <= set(got) and not [b for b in got if b in BALL_GOALS]  # 잡기만 해선 볼 훈장이 없다
     assert bd['charms'] == [1] and bd['badges']['gen1'] == '2026-10-21' and check_badges(bd) == []
     assert shiny_rate(bd, 25) == SHINY_RATE * 2 and shiny_rate(bd, 152) == SHINY_RATE
     assert any(n['kind'] == 'charm' and n['arg'] == '1' for n in bd['news'])
-    bd['super_earned'], bd['exchanged'] = 1, 1
-    assert set(check_badges(bd)) == {'super1', 'hyper1'}
+    # 볼 훈장(2026-12-14 사용자): 던진 볼 · 바꾼 볼(BP 는 쓴 BP) · 박사에게 보낸 마릿수 — 목표 하나 앞은 아직
+    assert {b: g[2] for b, g in BALL_GOALS.items()} == {'catch_ball': 200, 'catch_super': 100, 'catch_hyper': 20, 'catch_master': 10,
+                                                      'trade_poke': 200, 'trade_super': 100, 'trade_hyper': 50, 'trade_master': 10, 'trade_bp': 500}
+    for b, (rec, k, n) in BALL_GOALS.items():
+        bb = {**new_state(), rec: n - 1 if k is None else {k: n - 1}}
+        assert check_badges(bb) == [] and badge_goal(bb, b) == (n - 1, n), b
+        bb[rec] = n if k is None else {k: n}
+        assert check_badges(bb) == [b] and badge_goal(bb, b) == (n, n), b
     # 알(2026-12-07 사용자): 가방에 제한 없이 쌓이고(종류는 EGG_TIER_W), 본 종 중 그 종류의 1단계만 골라 동시에 EGG_MAX 개 품는다
     eg = new_state()
     weekly(eg)['done'] = True  # 이번 주 과제가 '알 부화'여도 그 소식·보상이 안 섞이게(날짜 따라 깨졌다)
@@ -5006,17 +5035,17 @@ def selftest():
     # 장식 배지: 받은 것만, 최대 SHOWCASE_MAX 개, 다시 고르면 뺀다 · 진행도
     sc = new_state()
     filler = [f'gen{g}' for g in range(1, 8)]  # 앞의 다섯과 합쳐 12개를 채울 것
-    sc['badges'] = {b: '2026-10-21' for b in ['catch1', 'catch10', 'catch50', 'evo1', 'super1', 'hyper1'] + filler}
-    for b in ['catch1', 'catch10', 'catch50', 'evo1', 'super1'] + filler:
+    sc['badges'] = {b: '2026-10-21' for b in ['catch_ball', 'catch_super', 'catch_hyper', 'evo1', 'trade_poke', 'trade_bp'] + filler}
+    for b in ['catch_ball', 'catch_super', 'catch_hyper', 'evo1', 'trade_poke'] + filler:
         toggle_showcase(sc, b)
-    assert sc['showcase'][:5] == ['catch1', 'catch10', 'catch50', 'evo1', 'super1'] and len(sc['showcase']) == SHOWCASE_MAX
-    toggle_showcase(sc, 'hyper1')
-    assert 'hyper1' not in sc['showcase']  # 13개째는 안 된다
-    toggle_showcase(sc, 'catch10')
+    assert sc['showcase'][:5] == ['catch_ball', 'catch_super', 'catch_hyper', 'evo1', 'trade_poke'] and len(sc['showcase']) == SHOWCASE_MAX
+    toggle_showcase(sc, 'trade_bp')
+    assert 'trade_bp' not in sc['showcase']  # 13개째는 안 된다
+    toggle_showcase(sc, 'catch_super')
     toggle_showcase(sc, 'myth')
-    assert sc['showcase'] == ['catch1', 'catch50', 'evo1', 'super1'] + filler  # 빼기 · 안 받은 건 못 고름
+    assert sc['showcase'] == ['catch_ball', 'catch_hyper', 'evo1', 'trade_poke'] + filler  # 빼기 · 안 받은 건 못 고름
     sc['caught'] = list(range(1, 86))
-    assert badge_goal(sc, 'catch100') == (85, 100) and badge_goal(sc, 'gen1') == (85, 151) and badge_goal(sc, 'legend') is None
+    assert badge_goal(sc, 'gen1') == (85, 151) and badge_goal(sc, 'legend') is None
     assert set(MEDAL_ART) == {b for b, _, _, _ in BADGES}  # 모든 훈장에 그림이 있다
     # 세대 훈장 — 빛나는 부적 별 가운데에 금색 로마 숫자(가장 넓은 줄 가운데), 크기는 그대로
     star = [[(0, 0, 0, 0)] * 15 for _ in range(9)]
@@ -5066,7 +5095,9 @@ def selftest():
     _gg = _pokedata.grid(['a'] * 6, 10, 4, gap=2)
     _pokedata.strip = _s
     assert len(_gg) == 10 and len(_gg[0]) == 12 and _gg[6][5][3] == 255 and _gg[6][6][3] == 0 and _gg[4][0][3] == 0
-    assert art_id('catch1') == 'item:poke-ball' and art_id('gym:1-0') == _pokedata.BADGE + 1 and art_id('conquer1') == 'item:poke-flute'
+    assert art_id('catch_ball') == 'item:poke-ball' and art_id('trade_poke') == 'item:lapoke-ball' and _pokedata._src('item:lapoke-ball') == 'items/lapoke-ball'
+    assert _pokedata._src('item:premier-ball') == 'items/gen5/premier-ball'  # 교환 훈장 그림 — gen5 에만 있는 것만 폴더로(나머지는 바로 아래)
+    assert art_id('gym:1-0') == _pokedata.BADGE + 1 and art_id('conquer1') == 'item:poke-flute'
     assert not {art_id(b) for b, _, _, _ in BADGES} & {art_id(f'gym:{g}-{i}') for g in range(1, 10) for i in range(8)}  # 훈장과 배지는 다른 그림
     # 체육관: 팀 최대 6 · 탐색 2회 · 처음 이기면 배지+하이퍼볼, 다시 이기면 경험치만 · 8관 모두면 지방 정복 훈장과 알
     gd = {'stats': {74: [40, 80, 100, 30, 30, 20], 7: [44, 48, 65, 50, 64, 43]}, 'types': {74: [6, 5], 7: [11]},
@@ -5458,7 +5489,8 @@ def selftest():
                      ('box', [{**rb['box'][0], 'companion': True}] + [{**m, 'ribbons': []} for m in rb['box'][1:]])):  # 동행이 가져온 리본은 세지 않는다
             assert not can_rebirth({**rb, k: v}), k
         # 모든 세대를 정확히 90%, 리전폼 하나 빠진 채로도 훈장 목표에 닿는다 — 100% 훈장 없이(그러지 않으면 100% 부담이 뒤로 돌아온다)
-        md = {**rb, 'caught': part, 'shiny': part[:5], 'evolved': 1, 'super_earned': 10, 'exchanged': 1, 'fusions': 1, 'forms': list(FORMS)[1:],
+        md = {**rb, 'caught': part, 'shiny': part[:5], 'evolved': 1, 'fusions': 1, 'forms': list(FORMS)[1:], 'sent': 200,
+              'thrown': {'balls': 200, 'super': 100, 'hyper': 20, 'master': 10}, 'swaps': {'balls': 100, 'super': 50, 'hyper': 10, 'bp': 500},
               'specials': list(SPECIALS), 'gym': {f'gym:{g}-{i}': 'd' for g in range(1, GENS + 1) for i in range(8)}, 'box': [{**m, 'alpha': True} for m in rb['box']]}
         got = [b[0] for b in BADGES if b[3](md)]
         assert len(got) >= REBIRTH_BADGES and not any(re.fullmatch(r'gen\d', b) for b in got) and 'form_all' not in got, got
@@ -5509,8 +5541,9 @@ def selftest():
     assert all(RIBBONS[r][0].endswith('-ribbon') for r in RIBBONS) and art_id('ribbon:effort-ribbon') == 'ribbon:effort-ribbon'
     # 환생 — 조건(rebirth_goals)을 다 채워야 · 동행만 데리고 · 남는 것(탐색·일한 보상·누적·회차)과 혜택
     rb2 = {**new_state(), 'box': [{'id': 25, 'xp': 5, 'iv': [15] * 6, 'nick': '번개', 'ribbons': ['champ1']}, {'id': 1, 'xp': 0}],
-           'partner': 1, 'base': 100, 'team': [0, 1], 'used': 40, 'extra': 7, 'rewarded': ['2026-11-10'], 'badges': {'catch1': 'd'},
-           'gym': {'gym:1-0': 'd'}, 'tower': {'streak': 3, 'best': 99, 'run': False, 'seed': 0}, 'charms': [1], 'master': 3, 'thrown': {'balls': 500}}
+           'partner': 1, 'base': 100, 'team': [0, 1], 'used': 40, 'extra': 7, 'rewarded': ['2026-11-10'], 'badges': {'catch_ball': 'd'},
+           'gym': {'gym:1-0': 'd'}, 'tower': {'streak': 3, 'best': 99, 'run': False, 'seed': 0}, 'charms': [1], 'master': 3, 'thrown': {'balls': 500},
+           'swaps': {'balls': 3, 'bp': 40}, 'sent': 9}
     rb2['caught'], rb2['shiny'] = list(DEX), [25]
     rb2['forms'], rb2['specials'], rb2['rpts'], rb2['bp'] = list(FORMS), list(SPECIALS), {'10034': 40}, 15
     rb2['league'] = {str(g): 'd' for g in range(1, GENS + 1)}
@@ -5524,6 +5557,7 @@ def selftest():
     assert rb2['rebirth'] == 1 and len(rb2['box']) == 1 and rb2['box'][0]['nick'] == '번개' and rb2['box'][0]['companion']
     assert set(rb2['box'][0]['ribbons']) == {'champ1', 'rebirth'} and rb2['partner'] == 0 and rb2['base'] == 500 and rb2['team'] == [0]
     assert rb2['caught'] == [25] and rb2['badges'] == {} and rb2['gym'] == {} and rb2['league'] == {} and tower_state(rb2)['best'] == 0
+    assert rb2['swaps'] == {} and 'sent' not in rb2  # 교환 훈장 기록도 회차마다(2026-12-14 사용자)
     assert rb2['charms'] == [] and rb2['thrown'] == {} and (rb2['master'], rb2['hyper']) == (1, 5) and rb2['used'] == 40 and rb2['extra'] == 7 and rb2['rewarded'] == ['2026-11-10']
     assert rb2['runs'] == [{'start': '2026-10-19', 'end': '2026-12-24'}] and rb2['run']['start'] == '2026-12-24'
     assert rb2['life']['shiny'] == 1 and rb2['life']['legend'] == legends_caught({'caught': list(DEX)}) and rb2['news'][-1]['kind'] == 'rebirth'
@@ -5560,10 +5594,12 @@ def selftest():
     lw['wild'] = {'id': 151, 'balls': BALLS}
     assert throw(lw, 0, random.Random(1), 'master') == 'caught' and opened_gen(lw) == 2 and lw['news'][-1]['kind'] == 'opengen' and gym_left(gy)[gym_start(gy)] == ('G', 2)  # 1세대를 다 이겼으면 2세대부터
     # 훈장 분류 — 맨 위 '장식 중', 모든 훈장이 한 분류에 한 번씩, 장식한 체육관 배지도 '장식 중'에
-    mg = new_state(); mg['badges'] = {'catch1': 'd'}; mg['gym'] = {'gym:1-0': 'd'}; mg['showcase'] = ['catch1', 'gym:1-0']
+    mg = new_state(); mg['badges'] = {'catch_ball': 'd'}; mg['gym'] = {'gym:1-0': 'd'}; mg['showcase'] = ['catch_ball', 'gym:1-0']
     grps = medal_groups(mg)
-    assert grps[0][1] == ['catch1', 'gym:1-0'] and sorted(b for _, ids in grps[1:] for b in ids) == sorted(b for b, _, _, _ in BADGES)
-    assert grps[1][1][0] == 'catch1' and all(len(ids) for _, ids in grps[1:])
+    assert dict(grps)[L('포획', 'Catches')] == ['catch_ball', 'catch_super', 'catch_hyper', 'catch_master']
+    assert dict(grps)[L('볼', 'Balls')] == ['trade_poke', 'trade_super', 'trade_hyper', 'trade_master', 'trade_bp']
+    assert grps[0][1] == ['catch_ball', 'gym:1-0'] and sorted(b for _, ids in grps[1:] for b in ids) == sorted(b for b, _, _, _ in BADGES)
+    assert grps[1][1][0] == 'catch_ball' and all(len(ids) for _, ids in grps[1:])
     print('pokemon selftest ok')
 
 

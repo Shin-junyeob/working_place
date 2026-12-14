@@ -415,7 +415,7 @@ ITEM_DIR = {  # 훈장 도구 그림을 받을 PokeAPI 폴더 — gen9 → gen8 
     'choice-specs': 'gen5', 'comet-shard': 'gen5', 'dna-splicers': 'gen5', 'exp-share': 'gen5', 'gracidea': 'gen5',
     'great-ball': 'gen5', 'kings-rock': 'gen5', 'leftovers': 'gen5', 'light-stone': 'gen5', 'luxury-ball': 'gen5',
     'master-ball': 'gen5', 'nugget': 'gen5', 'old-amber': 'gen5', 'pearl-string': 'gen5', 'poke-ball': 'gen5',
-    'poke-flute': 'gen5', 'poke-radar': 'gen5', 'rainbow-wing': 'gen5', 'rare-candy': 'gen5', 'red-chain': 'gen5',
+    'poke-flute': 'gen5', 'poke-radar': 'gen5', 'premier-ball': 'gen5', 'rainbow-wing': 'gen5', 'rare-candy': 'gen5', 'red-chain': 'gen5',
     'red-orb': 'gen5', 'relic-band': 'gen5', 'relic-copper': 'gen5', 'relic-crown': 'gen5', 'relic-gold': 'gen5',
     'relic-silver': 'gen5', 'relic-statue': 'gen5', 'relic-vase': 'gen5', 'scope-lens': 'gen5',
     'shiny-charm': 'gen5', 'star-piece': 'gen5', 'ultra-ball': 'gen5',
