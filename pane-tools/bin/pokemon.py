@@ -949,6 +949,9 @@ def set_partner(st, t, i):
 
 FRIEND_LV = (10, 25, 45, 70, 100)  # 친밀도 1~5단계의 누적 점수 — 5단계면 단짝 리본, 능력치엔 상관없다(2026-12-14 사용자)
 FRIEND_WIN, FRIEND_LOSE, FRIEND_TEAM, FRIEND_WORK, FRIEND_HATCH = 2, 1, 3, 5, 2  # 동료가 받는 점수 — 야생 승·패 · 이긴 팀 · 일한 보상 · 부화(2026-12-14 사용자)
+# 야생 배틀 레벨 하한(2026-12-14 사용자 — 늘 Lv15 라 너무 쉬웠다): 36 + 2×(열린 세대 − 1), 종족값 합 WILD_STRONG_BST 이상은 −WILD_STRONG_CUT
+# (울트라비스트·패러독스 — 전설이 아닌데 세다). 실측(세대마다 수천 판): 그 세대 상한까지 키운 최종형 동료가 일반 야생에 98.7~99.9% 이긴다.
+WILD_LV_BASE, WILD_LV_STEP, WILD_STRONG_BST, WILD_STRONG_CUT = 36, 2, 570, 10
 
 
 def friend_lv(m):
@@ -1000,13 +1003,24 @@ def wild_fight(st, rng=random):
     if any(x not in d['stats'] or x not in d['types'] for x in (m['id'], n)):
         return None
     floor = max(IV_FLOOR if DEX[w['id']][5] else 0, ALPHA_IV if w.get('alpha') else 0)
-    foe = (n, box_level({'id': n}), roll_iv(rng, floor)) + alpha_x(w)
+    foe = (n, wild_level(st, n, d, box_level(m)), roll_iv(rng, floor)) + alpha_x(w)
     won, ev = _battle.battle(d, fighters(st, [(i, m['id'], box_level(m))]), [foe], rng)
     if w.get('disguise'):  # 메타몽·조로아의 변신 — 배틀 화면에도 변신한 모습으로(잡아야 정체가 드러난다)
         ev = [disguised(e, n, w['disguise']) for e in ev]
     if not won:
         st['wild'] = None
     return won, befriend(st, FRIEND_WIN if won else FRIEND_LOSE), ev
+
+
+def wild_level(st, n, d, mine):
+    """야생 배틀 레벨 — 막 잡은 그 종의 레벨(box_level), 일반 종은 세대 하한까지 올린다(전설·환상은 그대로).
+    올린 몫은 동료 레벨 mine 을 넘지 않는다 — 친밀도를 올리려 둔 약한 동료도 예전처럼 이길 수 있게(2026-12-14 사용자).
+    이전 세대 풀에서 나온 종도 지금 세대 하한(같은 풀숲에서 레벨이 들쭉날쭉하지 않게)."""
+    lv = box_level({'id': n})
+    if DEX[sp(n)][5]:
+        return lv
+    floor = WILD_LV_BASE + WILD_LV_STEP * (opened_gen(st) - 1) - (WILD_STRONG_CUT if sum(d['stats'][n]) >= WILD_STRONG_BST else 0)
+    return max(lv, min(floor, mine))
 
 
 def disguised(e, real, show):
@@ -4642,6 +4656,11 @@ def selftest():
     assert wf[:2] == (True, FRIEND_WIN) and fw['wild'] and fw['box'][0]['friend'] == FRIEND_WIN
     assert {e[:3] for e in wf[2] if e[0] == 'send'} == {('send', 'me', 6), ('send', 'foe', 19)}  # 배틀 화면이 한 줄씩 보여 줄 기록
     assert catch_chance(fw, 'ball') == c0 == min(1.0, catch_rate(19)) and throw(fw, 0, type('R', (), {'random': lambda s: 0.0})()) == 'caught'
+    # 야생 레벨 하한(2026-12-14 사용자): 일반 종은 36 + 2×(열린 세대 − 1)까지, 올린 몫은 동료 레벨까지 · 전설 그대로 · 종족값 570 이상 −10
+    wl = {'stats': {19: [5] * 6, 10: [100] * 6, 150: [5] * 6, 2: [5] * 6}}
+    g1 = new_state()
+    assert [wild_level(g1, 19, wl, 85), wild_level(g1, 19, wl, 15), wild_level(g1, 150, wl, 85), wild_level(g1, 10, wl, 85)] == [36, 15, 39, 26]
+    assert wild_level(g1, 2, wl, 20) == box_level({'id': 2}) == 27 and wild_level(unlock(new_state(), 3), 19, wl, 85) == 40  # 진화형은 원래 레벨이 높으면 그대로 · 3세대 40
     fl = {**new_state(), 'box': [{'id': 19, 'iv': [0] * 6}], 'partner': 0, 'wild': {'id': 150, 'balls': 3}, 'seen': [150]}  # 지면 도망 — 본 것은 남는다
     assert wild_fight(fl, random.Random(1))[:2] == (False, FRIEND_LOSE) and fl['wild'] is None and throw(fl, 0) is None and 150 in fl['seen'] and fl['box'][0]['friend'] == 1
     dz = {**new_state(), 'box': [{'id': 6, 'iv': [15] * 6}], 'partner': 0, 'wild': {'id': 19, 'balls': 3, 'disguise': 25}, 'seen': [25]}
