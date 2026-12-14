@@ -504,7 +504,7 @@ def rebirth_goals(st):
             (L('사천왕', 'Leagues'), sum(1 for g in range(1, GENS + 1) if str(g) in st.get('league', {})), GENS),
             (L('배틀 타워', 'Tower'), min(tower_state(st)['best'], REBIRTH_TOWER), REBIRTH_TOWER),
             (L('연구 ★', 'Research ★'), min(len(st.get('researched', [])), REBIRTH_RESEARCH), REBIRTH_RESEARCH),
-            (L('훈장', 'Medals'), min(len(st.get('badges', {})), REBIRTH_BADGES), REBIRTH_BADGES),
+            (L('훈장', 'Medals'), min(sum(1 for b in st.get('badges', {}) if rebirth_medal(b)), REBIRTH_BADGES), REBIRTH_BADGES),
             (L('리본 종류', 'Ribbon kinds'), min(len({r for m in st['box'] if not m.get('companion') for r in m.get('ribbons', [])}), REBIRTH_RIBBONS), REBIRTH_RIBBONS),
             (L('레이드 포획', 'Raid catches'), min(st.get('raids', 0), REBIRTH_RAIDS), REBIRTH_RAIDS),
             (L('개체값 만점', 'Perfect IVs'), min(sum(1 for m in st['box'] if m.get('iv') == [15] * 6), REBIRTH_PERFECT), REBIRTH_PERFECT)]
@@ -516,8 +516,15 @@ def rebirth_gens(st):
     return [(g, sum(1 for n in caught if gen(n) == g), math.ceil(GEN_SIZE[g] * REBIRTH_PCT / 100)) for g in range(1, GENS + 1)]
 
 
+def rebirth_medal(b):
+    """환생 훈장 수에 드는 훈장 — 100% 훈장(세대 완성 gen1~9 · 리전폼 완성)은 빼고(2026-12-14 사용자)."""
+    return not re.fullmatch(r'gen\d', b) and b != 'form_all'
+
+
 def can_rebirth(st):
-    return bool(DEX) and all(a >= b for _, a, b in rebirth_goals(st))
+    """환생 조건을 다 채웠거나, 1회용 표시(rebirth_pass — 2026-12-14 사용자가 규칙을 바꾸며 한 번 열어 둠)가 있으면.
+    표시는 KEEP_ON_REBIRTH 에 없어 환생하면 사라진다."""
+    return bool(DEX) and (bool(st.get('rebirth_pass')) or all(a >= b for _, a, b in rebirth_goals(st)))
 
 
 def rebirth(st, i, t, today=None):
@@ -3284,7 +3291,8 @@ def main(scr):
                 put(scr, h - 4, w - 3, '▼', curses.A_DIM)
             x = 1
             if can_rebirth(st):
-                put(scr, h - 3, 1, fit(L('모두 채웠다 — 1마리와 함께 처음부터 다시 시작할 수 있다.', 'All done — start over with one Pokémon.'), w - 2), curses.color_pair(0) | curses.A_BOLD)
+                put(scr, h - 3, 1, fit(L('환생이 열려 있다', 'Rebirth is open') if st.get('rebirth_pass') and not all(a >= b for _, a, b in rebirth_goals(st)) else
+                                       L('모두 채웠다', 'All done'), w - 2) + L(' — 1마리와 함께 처음부터 다시 시작할 수 있다.', ' — start over with one Pokémon.'), curses.color_pair(0) | curses.A_BOLD)
                 x = button(h - 1, 1, L('환생', 'rebirth'), 'reborn_start')
             button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'reborn':  # 환생 확인 — 데려갈 1마리를 고른 뒤
@@ -5492,8 +5500,10 @@ def selftest():
         part = [n for g in need for n in sorted((m for m in DEX if gen(m) == g), key=lambda m: not DEX[m][5])[:need[g]]]  # 전설·환상 먼저(훈장)
         fneed, allf = math.ceil((len(FORMS) + len(SPECIALS)) * REBIRTH_PCT / 100), list(FORMS) + list(SPECIALS)
         fill = lambda k: {'forms': [f for f in allf[:k] if f in FORMS], 'specials': [f for f in allf[:k] if f in SPECIALS]}  # 리전폼 파일이 없어도
+        elig = [b[0] for b in BADGES if rebirth_medal(b[0])]  # 환생 훈장 = 100% 훈장(세대 완성 9 · 리전폼 완성) 빼고 전부
+        assert len(elig) == REBIRTH_BADGES == len(BADGES) - 10
         rb = {**new_state(), 'caught': part[1:], 'league': {str(g): 'x' for g in range(1, GENS + 1)}, 'tower': {'best': REBIRTH_TOWER, 'streak': 0, 'run': False},
-              **fill(fneed), 'researched': list(DEX)[:REBIRTH_RESEARCH], 'badges': {b[0]: 'd' for b in BADGES[:REBIRTH_BADGES]}, 'raids': REBIRTH_RAIDS,
+              **fill(fneed), 'researched': list(DEX)[:REBIRTH_RESEARCH], 'badges': dict.fromkeys(elig[:REBIRTH_BADGES], 'd'), 'raids': REBIRTH_RAIDS,
               'box': [{'id': 3, 'xp': 0, 'iv': [15] * 6, 'ribbons': list(RIBBONS)[:REBIRTH_RIBBONS]} for _ in range(REBIRTH_PERFECT)]}
         assert not can_rebirth(rb) and rebirth_goals(rb)[0][1:] == (sum(need.values()) - 1, sum(need.values()))  # 1세대 하나 모자람
         assert rebirth_gens(rb) == [(g, k - (g == 1), k) for g, k in need.items()]  # 트레이너 화면의 세대별 줄
@@ -5505,7 +5515,7 @@ def selftest():
         assert not can_rebirth(rb) and rebirth_goals(rb)[1][1:] == (fneed - 1, fneed) and fneed < len(allf)
         rb.update(fill(len(allf)))
         assert can_rebirth(rb) and rebirth_goals(rb)[1][1] == fneed  # 넘쳐도 목표까지만
-        for k, v in (('raids', REBIRTH_RAIDS - 1), ('researched', list(DEX)[:REBIRTH_RESEARCH - 1]), ('badges', {b[0]: 'd' for b in BADGES[:REBIRTH_BADGES - 1]}),
+        for k, v in (('raids', REBIRTH_RAIDS - 1), ('researched', list(DEX)[:REBIRTH_RESEARCH - 1]), ('badges', {**dict.fromkeys(elig[:REBIRTH_BADGES - 1], 'd'), 'gen1': 'd', 'form_all': 'd'}),  # 100% 훈장은 세지 않는다
                      ('box', rb['box'][1:]), ('box', [{**m, 'ribbons': list(RIBBONS)[:REBIRTH_RIBBONS - 1]} for m in rb['box']]),
                      ('box', [{**rb['box'][0], 'companion': True}] + [{**m, 'ribbons': []} for m in rb['box'][1:]])):  # 동행이 가져온 리본은 세지 않는다
             assert not can_rebirth({**rb, k: v}), k
@@ -5569,8 +5579,10 @@ def selftest():
     rb2['forms'], rb2['specials'], rb2['rpts'], rb2['bp'] = list(FORMS), list(SPECIALS), {'10034': 40}, 15
     rb2['league'] = {str(g): 'd' for g in range(1, GENS + 1)}
     rb2['box'] += [{'id': 1, 'xp': 0, 'iv': [15] * 6, 'ribbons': list(RIBBONS)[:REBIRTH_RIBBONS]} for _ in range(REBIRTH_PERFECT)]
-    rb2.update(researched=list(DEX)[:REBIRTH_RESEARCH], badges={b[0]: 'd' for b in BADGES[:REBIRTH_BADGES]}, raids=REBIRTH_RAIDS)
+    rb2.update(researched=list(DEX)[:REBIRTH_RESEARCH], badges={b[0]: 'd' for b in BADGES if rebirth_medal(b[0])}, raids=REBIRTH_RAIDS)
     assert not can_rebirth(rb2) and rebirth_goals(rb2)[3][1:] == (99, REBIRTH_TOWER) and not rebirth(rb2, 0, 500)
+    pb = {**json.loads(json.dumps(rb2)), 'rebirth_pass': True}  # 1회용 표시 — 조건이 모자라도 한 번, 환생하면 사라진다(2026-12-14 사용자)
+    assert can_rebirth(pb) and rebirth(pb, 0, 500) and 'rebirth_pass' not in pb and not can_rebirth(pb)
     rb2['tower']['best'] = REBIRTH_TOWER
     run_stat(rb2, '2026-10-19')
     assert can_rebirth(rb2) and rebirth(rb2, 0, 500, today='2026-12-24')
