@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""포켓몬 — Claude 를 쓴 만큼(누적 토큰) 포켓몬을 발견해 잡고, 한 마리를 데리고 다니며 진화시켜 세대별 도감을 채운다.
+"""포켓몬 — Claude 를 쓴 만큼(누적 토큰) 포켓몬을 발견해 잡고, 토큰이 채운 물약으로 진화시켜 세대별 도감을 채운다.
 
 누적 토큰: 각 세션의 pane-tools mod 가 usage/<sid>.json 의 gained 에 적는 값(메인 대화와 서브에이전트·워크플로 에이전트의 컨텍스트가 늘어난 만큼)을 모두 더한 것.
 - 도감은 세대별(1~9세대). 데이터는 처음 열 때 PokeAPI 에서 받아 ~/.claude/pane-tools/pokedex.json 에 둔다(_pokedata.py). 그 세대 도감을 다 채우거나
-  사천왕·챔피언을 이기고 그 세대 야생 종(전설·환상 포함)을 다 잡으면 다음 세대가 열리고(opened_gen — 모자라면 소식 genwait), 야생에선 열린 세대 중 가장 최근 세대가 나온다. 이상한사탕(주간 상)은 진화할 수 있는 포켓몬 아무나 바로 진화시킨다(가방에서).
+  사천왕·챔피언을 이기고 그 세대 야생 종(전설·환상 포함)을 다 잡고 도감을 90%(gen_target — 환생 목표와 같다, 2026-12-14 사용자) 채우면 다음 세대가 열리고
+  (opened_gen — 모자라면 소식 genwait), 야생에선 열린 세대 중 가장 최근 세대가 나온다. 이상한사탕(주간 상)은 진화할 수 있는 포켓몬 아무나 바로 진화시킨다(가방에서).
 - 나오는 순서: 스타팅·피카츄·이브이 → 일반(원작 포획률 높은 = 흔한 것부터) → 전설 → 환상. 앞쪽 WINDOW 마리 중 무작위 —
   후보가 전부 가방에 있으면 후보 전체에서(wild_odds). 탐색 OLD_GEN_RATE 는 이전 세대 전체 + 지금 세대에서 계열을 다 잡은 종(old_pool) — 전설·환상은 한 종마다 OLD_LEGEND_EACH(old_pick),
   가방 속 종은 거기서도 1/10(BOXED_WEIGHT — 합체·진화로 써 버린 큐레무·파이리가 다시 잘 나오게, 2026-11-25).
@@ -11,8 +12,9 @@
 - 지금 가방에 있는 종은 다른 종의 1/10 확률로만 나온다(BOXED_WEIGHT — 지금 세대·이전 세대 섞기 모두, 가방에 없는 종이 10배). 나오면 똑같이 잡을 수 있다 — 같은 종이라도 개체값(HP·공·방·특공·특방·스피드
   여섯, 0~15, roll_iv — 목록엔 % 만)이 달라 골라 키운다. 남는 것은 [박사에게] 보내면 급에 따라 몬스터볼 1~5개(dupe_balls) — [정리]는 같은 종 중
   개체값·경험치가 가장 좋은 것만 남기고 한꺼번에. 동료·팀·이로치·우두머리와 재료로 만든 모습(made — 합체·메가 등)은 보내지 않는다(send_away).
-- 동료는 한 마리. 데리고 있는 동안 쌓인 토큰이 경험치 — STAGE_XP 를 넘으면 진화. 아직 안 열린 세대로의 진화는 그 세대가 열린 뒤.
-  갈래가 여럿이면 아직 가방에 없는 모습을 먼저 고른다.
+- 물약 병(2026-12-14 사용자 — 전엔 동료 진화 경험치): 토큰이 빈 병에 POTION_MAX 까지 차고 넘친 토큰은 버려진다(potion · 가득 차면 소식 potion_full).
+  가방에서 물약 → 진화할 수 있는 포켓몬 아무나 → 그 진화 몫(STAGE_XP — 1→2단계 · 2→3단계)만큼 덜어 진화(use_potion, 동료면 단짝 리본).
+  동료는 한 마리 — 그림·팀·환생 동행 등은 그대로고 진화와는 상관없다. 아직 안 열린 세대로의 진화는 그 세대가 열린 뒤. 갈래가 여럿이면 아직 가방에 없는 모습을 먼저 고른다.
 - 체육관·사천왕은 그 세대 포켓몬만 나간다(팀의 다른 세대는 빠진다) — 세대마다 팀을 새로 키운다. 상대는 레벨
   +OPP_LV_BONUS 와 개체값(체육관 7~14 · 사천왕 14 · 챔피언 15)을 가진다(_battle.py). 내 레벨은 진화 단계 + 배틀 경험치인데, 경험치로
   오르는 몫의 상한은 2세대부터 세대마다 LV_PER_GEN(level_cap — load() 가 LEVEL_CAP 에 둔다, 5세대 52 · 9세대 64).
@@ -62,11 +64,11 @@
   이로치 메타몽도 변신한 모습은 보통 색 — 이로치인 것은 정체와 함께 드러난다.
   조로아·조로아크(히스이 포함, ZORUA)는 팀 마지막 포켓몬(없으면 동료)의 환영으로 나온다(illusion) — 같은 disguise 구조.
 - 이로치: 탐색마다 SHINY_RATE(리전폼도 — 우두머리도 같다). 같은 종이라도 이로치와 기본 모습은 다른 포켓몬으로 친다(가방 1/10 · 진화 갈래 고르기 모두 따로). 이름은 금색.
-- 화면(2026-11-05 개편): 메인은 맨 위 장식 두 줄(도감 훈장 자동 dex_medals · 고른 장식 SHOWCASE_MAX) · 동료(그림·이름·진화 게이지, Enter 면 동료 고르기) · 팀 3×2 칸(크기는 패널에 맞춰 team_layout,
+- 화면(2026-11-05 개편): 메인은 맨 위 장식 두 줄(도감 훈장 자동 dex_medals · 고른 장식 SHOWCASE_MAX) · 동료(그림·이름·물약 병 게이지, Enter 면 동료 고르기) · 팀 3×2 칸(크기는 패널에 맞춰 team_layout,
   Enter 면 그 자리 고르기 slotpick — 이름 찾기·Tab 정렬, set_slot) · 오른쪽 네모 버튼(side_buttons — 탐색·도감·가방·교환·훈장·체육관·닫기).
   풀숲 만남은 따로(view 'wild'): 가운데 포켓몬(big_art — Sixel 은 SIXEL_SCALE 배로 그려져 그만큼 당긴다) 위에 고른 볼의 포획 확률
   (catch_chance — throw 와 같은 식), 오른쪽 볼 고르기(ball_choices · default_ball — 마스터볼은 저절로 안 고른다), 아래 [던지기]·[도망].
-  가방은 아이템 목록(bag_items) → Enter → 쓸 포켓몬(item_targets — 알이면 품을 종 egg_choices) → 두 번 눌러 쓴다.
+  가방은 아이템 목록(bag_items — 물약 병은 늘 맨 위) → Enter → 쓸 포켓몬(item_targets — 물약은 줄마다 드는 양, 알이면 품을 종 egg_choices) → 두 번 눌러 쓴다.
 - 조작은 방향키·Enter·q: 메인·만남은 위치대로 움직이고(move_geo — ↑↓ 같은 열, ←→ 옆 열), 목록 화면은 ↑↓ 로 줄, ←→ 로 아래 버튼.
   도감은 전체(열린 세대 통합, F 찾기)에서 시작해 ←→ 가 세대, 도감 상세는 ←→ 가 앞뒤 포켓몬. 교환은 Tab 정렬(SORTS, PC 설정에 저장).
   화면은 패널 폭에 맞춘다 — 긴 줄은 para/fold 로 접고, 80칸 미만이면 버튼 여백을 줄인다. 마우스 클릭도 된다.
@@ -99,7 +101,8 @@ from memo import focus_reporting, getkey, put  # 한글 2칸 폭을 맞춰 그�
 
 ROOT = os.path.expanduser('~/.claude/pane-tools')
 ENCOUNTER_EVERY = 30_000
-STAGE_XP = [150_000, 400_000]  # 1→2단계, 2→3단계
+STAGE_XP = [150_000, 400_000]  # 물약으로 진화할 때 드는 양 — 1→2단계, 2→3단계
+POTION_MAX = 2_000_000  # 물약 병 — 토큰이 이만큼까지 차고 넘친 토큰은 버려진다(2026-12-14 사용자 — 동료 진화 경험치를 바꿈)
 BALLS = 3
 WINDOW = 4  # 순서상 앞쪽 몇 마리 중에서 나오나
 BOXED_WEIGHT = 0.1  # 지금 가방에 있는 종은 다른 종의 1/10 만 나온다 — 지금 세대(wild_odds)·이전 세대 섞기(old_pick) 모두.
@@ -156,7 +159,7 @@ DAILY = [('catch', 3, '포켓몬 {n}마리 잡기', 'Catch {n} Pokémon'), ('exp
          ('gym', 1, '체육관·사천왕 {n}번 이기기', 'Win {n} gym/league battle'), ('evolve', 1, '{n}번 진화시키기', 'Evolve {n} time')]
 DAILY_PRIZE = 1
 DAILY_SUPER = 1  # 일일 과제 슈퍼볼(2026-12-09 사용자)
-WEEKLY_PRIZE = [('candy', 1), ('extra', 5)]  # 이상한사탕 1개(동료 즉시 진화) · 탐색 +5 — 볼은 배틀 타워로 넉넉해 뺐다(2026-11-23 사용자)
+WEEKLY_PRIZE = [('candy', 1), ('extra', 5)]  # 이상한사탕 1개(아무 포켓몬 즉시 진화) · 탐색 +5 — 볼은 배틀 타워로 넉넉해 뺐다(2026-11-23 사용자)
 EGG_SHINY = 1 / 64
 EGG_TIER_W = {'wild': (15, 60, 12, 10, 3), 7: (30, 50, 15, 5, 0), 21: (10, 35, 30, 20, 5), 49: (0, 15, 25, 35, 25)}  # 알 종류(EGG_KM 2·5·7·10·12km) 가중치 — 야생·지방 정복 / 타워 n연승(2026-12-07 사용자)
 EGG_KM_SHINY = {12: 2}  # 12km 알은 이로치 확률 ×2
@@ -329,13 +332,24 @@ def current_gen(st):
 
 
 def opened_gen(st):
-    """열린 가장 높은 세대 — 1세대부터, 도감을 다 채웠거나 사천왕·챔피언을 이기고 그 세대 야생 종(전설·환상 포함)을 다 잡은
-    세대의 다음 세대가 열린다. 도감만으로는 진화로만 얻는 종 때문에 한 달씩 갇혔고(2026-10-27), 챔피언만으로는 넘긴 세대의
-    전설·환상이 이전 세대 탐색에서 거의 안 나와 2년씩 걸렸다(2026-11-09 사용자) — 진화형은 넘긴 뒤에도 같은 속도로 채운다."""
+    """열린 가장 높은 세대 — 1세대부터, 도감을 다 채웠거나 사천왕·챔피언을 이기고 그 세대 야생 종(전설·환상 포함)을 다 잡고
+    도감을 환생 목표(gen_target — REBIRTH_PCT %)만큼 채운 세대의 다음 세대가 열린다. 도감만으로는 진화로만 얻는 종 때문에 한 달씩 갇혔고(2026-10-27),
+    챔피언만으로는 넘긴 세대의 전설·환상이 이전 세대 탐색에서 거의 안 나와 2년씩 걸렸다(2026-11-09 사용자).
+    90% 는 2026-12-14 사용자 — 환생 도감 목표가 끝에 몰리지 않고 세대마다 채워지게."""
     g = 1
-    while g < GENS and (gen_done(st, g) or (str(g) in st.get('league', {}) and not wild_left(st, g))):
+    while g < GENS and (gen_done(st, g) or (str(g) in st.get('league', {}) and not gen_short(st, g) and not wild_left(st, g))):
         g += 1
     return g
+
+
+def gen_target(g):
+    """g 세대 도감 목표 — 그 세대 종의 REBIRTH_PCT %. 환생 조건(rebirth_gens)과 다음 세대 열기(opened_gen)가 함께 쓴다."""
+    return math.ceil(GEN_SIZE[g] * REBIRTH_PCT / 100)
+
+
+def gen_short(st, g):
+    """g 세대 도감이 목표(gen_target)에 모자란 종 수."""
+    return max(0, gen_target(g) - sum(1 for n in st['caught'] if gen(n) == g))
 
 
 def wild_left(st, g):
@@ -470,7 +484,8 @@ NICK_MAX = 12  # 닉네임 최대 글자 수
 REBIRTH_TOWER, REBIRTH_SHINY_CAP, REBIRTH_ALPHA = 100, 5, 2
 REBIRTH_PCT, REBIRTH_RESEARCH, REBIRTH_BADGES, REBIRTH_RIBBONS, REBIRTH_RAIDS, REBIRTH_PERFECT = 90, 200, 46, 10, 10, 30  # 훈장 46 = 100% 훈장(세대 완성 9 · 리전폼 완성) 빼고 전부
 REBIRTH_SUPPLY = (('master', 1), ('hyper', 5))
-KEEP_ON_REBIRTH = ('used', 'extra', 'rewarded', 'reward_since', 'super_earned', 'weekly', 'habitat', 'forms_boxed', 'news', 'life', 'runs', 'acq2', 'daily')  # acq2: 획득 재설계 이전은 한 번만
+KEEP_ON_REBIRTH = ('used', 'extra', 'rewarded', 'reward_since', 'super_earned', 'weekly', 'habitat', 'forms_boxed', 'news', 'life', 'runs', 'acq2', 'daily',
+                   'potion', 'potion_base', 'potion_full')  # acq2: 획득 재설계 이전은 한 번만 · 물약 병은 탐색 기회처럼 이어진다(2026-12-14 사용자)
 
 
 def run_stat(st, today=None):
@@ -513,7 +528,7 @@ def rebirth_goals(st):
 def rebirth_gens(st):
     """세대마다 (세대, 잡은 종, 환생 목표 — 그 세대 종의 REBIRTH_PCT %)."""
     caught = set(st['caught']) & set(DEX)
-    return [(g, sum(1 for n in caught if gen(n) == g), math.ceil(GEN_SIZE[g] * REBIRTH_PCT / 100)) for g in range(1, GENS + 1)]
+    return [(g, sum(1 for n in caught if gen(n) == g), gen_target(g)) for g in range(1, GENS + 1)]
 
 
 def rebirth_medal(b):
@@ -533,8 +548,6 @@ def rebirth(st, i, t, today=None):
         return False
     today = today or datetime.now().astimezone().strftime('%Y-%m-%d')
     m = dict(st['box'][i])
-    if i == st['partner']:  # 동료였으면 지금까지 쌓인 진화 경험치를 그 포켓몬에 남긴다
-        m['xp'] = partner_xp(st, t)
     m['companion'] = True
     r, life = run_stat(st, today), dict(st.get('life', {}))
     for k, v in (('caught', r['caught']), ('wins', r['wins']), ('explores', r['explores']),
@@ -752,7 +765,7 @@ def total_tokens(root=ROOT):
 
 
 def new_state():
-    return {'used': 0, 'box': [], 'partner': None, 'base': 0, 'seen': [], 'caught': [], 'wild': None, 'balls': 0,
+    return {'used': 0, 'box': [], 'partner': None, 'potion': 0, 'potion_base': 0, 'seen': [], 'caught': [], 'wild': None, 'balls': 0,
             'super': 0, 'hyper': 0, 'master': 0, 'shiny': [], 'rewarded': [], 'reward_since': None, 'news': [],
             'badges': {}, 'charms': [], 'evolved': 0, 'thrown': {}, 'swaps': {}, 'super_earned': None, 'eggs': [], 'showcase': [],
             'gym': {}, 'team': [], 'league': {}, 'weekly': None, 'candy': 0, 'forms': [], 'forms_seen': [],
@@ -775,8 +788,11 @@ def load(root=ROOT):
     st['showcase'] = [b for b in st['showcase'] if (b in ids or b.startswith('gym:')) and not b.startswith('gen')]  # 도감 훈장은 첫 줄 자동(2026-12-14 사용자)
     if not st.get('forms_boxed'):  # 리전폼이 가방에 들어가기 전(2026-10-28)에 잡은 것 — 한 번만 가방에 넣는다(개체값은 아래에서)
         inbag = {m['id'] for m in st['box']}
-        st['box'] += [{'id': p, 'xp': 0} for p in st.get('forms', []) if p in FORMS and p not in inbag]
+        st['box'] += [{'id': p} for p in st.get('forms', []) if p in FORMS and p not in inbag]
         st['forms_boxed'] = True
+    if 'potion' not in raw:  # 물약 병 전(2026-12-14 사용자) 저장 — 쌓아 둔 진화 경험치(가방에 남긴 몫 + 동료 몫)로 병을 채워 시작한다.
+        # 동료 몫의 (t - base) 는 potion_base = base 로 그대로 이어져 t 없이도 한 번만 센다 — 옛 'xp'·'base' 는 남겨 두고 읽지 않는다
+        st['potion'], st['potion_base'] = min(POTION_MAX, sum(m.get('xp', 0) for m in st['box'])), st.get('base', 0)
     for b in FUSE_ITEMS:  # 합체 도구를 연구 상으로 바꾸기 전(2026-11-05)에 이미 연구를 끝냈으면 — 한 번 챙겨 준다
         if b in st.get('researched', []) and not st.get('items', {}).get(f'fuse:{b}'):
             st.setdefault('items', {})[f'fuse:{b}'] = 1
@@ -786,11 +802,6 @@ def load(root=ROOT):
                 r = st['research'].setdefault(str(m['id']), {})
                 r['c'] = r.get('c', 0) + 1
     LEVEL_CAP[0] = level_cap(st)
-    told = st.setdefault('genwait', [])  # 챔피언은 이겼는데 야생 종이 남아 닫힌 세대 — 소식으로 한 번 알린다(2026-11-09 규칙)
-    for g in sorted(int(k) for k in st.get('league', {})):
-        if g < GENS and not gen_done(st, g) and wild_left(st, g) and g not in told:
-            told.append(g)
-            tell(st, 'genwait', f'{g}|{len(wild_left(st, g))}')
     for n in st['caught']:  # 얻은 종은 잡기 최소 1 — 진화로 얻어도 0이던 옛 저장(2026-11-09 전). 기준이 바뀌어
         if n in DEX:  # 과제를 다 채운 종(2026-12-12 앞 세대 진화형 등)은 여기서 바로 연구 완료
             r = st['research'].setdefault(str(n), {})
@@ -837,10 +848,29 @@ def tickets(st, t):
     return t // ENCOUNTER_EVERY + st.get('extra', 0) - st['used']
 
 
-def partner_xp(st, t):
-    if st['partner'] is None:
-        return 0
-    return st['box'][st['partner']]['xp'] + max(0, t - st['base'])
+def genwait_news(st):
+    """챔피언은 이겼는데 야생 종이 남았거나 도감이 목표에 모자라 닫힌 세대 — 막고 있는 세대(열린 가장 높은 세대)만 소식으로 한 번
+    (2026-11-09 · 2026-12-14 규칙). 새로 알렸으면 True — 부르는 쪽이 저장한다(load 에서 알리면 저장 전까지 불러올 때마다 또 알렸다)."""
+    told, g = st.setdefault('genwait', []), opened_gen(st)
+    if g >= GENS or str(g) not in st.get('league', {}) or g in told:
+        return False
+    told.append(g)
+    tell(st, 'genwait', f'{g}|{len(wild_left(st, g))}|{gen_short(st, g)}')
+    return True
+
+
+def potion(st, t):
+    """물약 병에 지금 든 양 — 마지막으로 쓴 때(potion_base)의 양 + 그 뒤 쌓인 토큰, POTION_MAX 까지(넘친 토큰은 안 쌓인다)."""
+    return min(POTION_MAX, st['potion'] + max(0, t - st['potion_base']))
+
+
+def potion_full(st, t):
+    """병이 가득 차면 한 번 알린다 — 그 뒤 토큰은 버려지니(2026-12-14 사용자). 쓰면(use_potion) 다시 알릴 수 있다. 새로 알렸으면 True."""
+    if st.get('potion_full') or potion(st, t) < POTION_MAX:
+        return False
+    st['potion_full'] = True
+    tell(st, 'potion')
+    return True
 
 
 def dupe_balls(n):
@@ -866,15 +896,8 @@ def evolutions(st, n, shiny=False):
 
 
 def need_xp(n):
-    """진화에 필요한 경험치. 진화형이 없으면 None."""
+    """물약으로 진화할 때 드는 양(STAGE_XP). 진화형이 없으면 None."""
     return STAGE_XP[min(depth(n), 1)] if evo_next(n) else None
-
-
-def can_evolve(st, t):
-    if st['partner'] is None:
-        return False
-    m = st['box'][st['partner']]
-    return bool(evolutions(st, m['id'], m.get('shiny'))) and partner_xp(st, t) >= need_xp(m['id'])
 
 
 def _mark(st, key, n):
@@ -917,9 +940,7 @@ def explore(st, t, rng=random):
 
 
 def set_partner(st, t, i):
-    if st['partner'] is not None:  # 지금 동료가 쌓은 경험치는 그 포켓몬에게 남긴다
-        st['box'][st['partner']]['xp'] = partner_xp(st, t)
-    st['partner'], st['base'] = i, t
+    st['partner'] = i  # 진화 경험치는 물약 병으로 옮겨 동료와 상관없다(2026-12-14 사용자)
 
 
 def catch_chance(st, kind):
@@ -1006,7 +1027,7 @@ def _caught(st, t, w, rng):
     floor = max(IV_FLOOR if DEX[w['id']][5] else 0, ALPHA_IV if w.get('alpha') else 0)
     g0 = opened_gen(st)
     # 리전폼은 폼 번호로 가방에 — 도감 숫자(caught) 대신 리전폼 목록(forms)에 적는다
-    st['box'].append({'id': w.get('form') or w['id'], 'xp': 0, 'iv': roll_iv(rng, floor),
+    st['box'].append({'id': w.get('form') or w['id'], 'iv': roll_iv(rng, floor),
                       **({'shiny': True} if w.get('shiny') else {}), **({'alpha': True} if w.get('alpha') else {}),
                       **({'mark': w['mark']} if w.get('mark') else {})})
     run_stat(st)['caught'] += 1
@@ -1026,7 +1047,7 @@ def _caught(st, t, w, rng):
     if rng.random() < EGG_CATCH:
         give_egg(st)  # 종류는 모듈 random 으로 — 시험의 가짜 rng 는 random() 뿐이다
     bump(st, 'catch')
-    if opened_gen(st) > g0:  # 챔피언을 이긴 세대의 마지막 야생 종 — 다음 세대가 열린다
+    if opened_gen(st) > g0:  # 챔피언을 이긴 세대의 마지막 야생 종이나 도감 90% 째 — 다음 세대가 열린다
         tell(st, 'opengen', str(opened_gen(st)))
     return 'caught'
 
@@ -1120,8 +1141,6 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
             return L(f'{pn}(이)가 {nm}{more} 세션을 콕콕 찌른다! ({int((now - at) // 60)}분째 대기)',
                      f'{pn} pokes {nm}{more}! (waiting {int((now - at) // 60)} min)'), True
         return L(f'{pn}(이)가 {nm}{more} 세션을 쳐다본다…', f'{pn} looks at {nm}{more}…'), False
-    if can_evolve(st, t):
-        return L(f'{pn}의 몸이 빛나기 시작했다…', f'{pn} starts to glow…'), False
     for n in reversed(st.get('news', [])):
         if now - n['at'] >= NEWS_SHOW:
             continue
@@ -1143,10 +1162,13 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
             hn, sh = int(mon.rstrip('*')), mon.endswith('*')
             return L(f'알이 부화했다! {"✨이로치 " if sh else ""}{name(hn)}(이)가 태어났다!',
                      f'An egg hatched! {"✨shiny " if sh else ""}{name(hn)} was born!'), False
-        if n['kind'] == 'genwait':  # 챔피언은 이겼는데 그 세대 야생 종이 남았다
-            g, k = n['arg'].split('|')
-            return L(f'{g}세대 야생 포켓몬 {k}종(전설·환상 포함)을 마저 잡으면 {int(g) + 1}세대가 열린다!',
-                     f'Catch the last {k} wild Gen {g} species (legendaries included) to open Gen {int(g) + 1}!'), False
+        if n['kind'] == 'genwait':  # 챔피언은 이겼는데 그 세대 야생 종이 남았거나 도감이 목표(90%)에 모자란다
+            g, k, s = (n['arg'].split('|') + ['0'])[:3]  # arg: '세대|남은 야생 종|모자란 종' — 2026-12-14 전 소식은 '세대|야생 종'
+            ko = '고 '.join(([f'야생 포켓몬 {k}종(전설·환상 포함)을 마저 잡'] if k != '0' else []) + ([f'도감을 {s}종 더 채우'] if s != '0' else []))
+            en = ' and '.join(([f'catch the last {k} wild species (legendaries included)'] if k != '0' else []) + ([f'catch {s} more species (90%)'] if s != '0' else []))
+            return L(f'{g}세대 {ko}{"면" if s != "0" else "으면"} {int(g) + 1}세대가 열린다!', f'Gen {g}: {en} to open Gen {int(g) + 1}!'), False
+        if n['kind'] == 'potion':  # 병이 가득 찼다(potion_full)
+            return L('물약 병이 가득 찼다! 진화에 쓰지 않으면 토큰이 넘친다.', 'The potion bottle is full! Use it, or new tokens spill over.'), False
         if n['kind'] == 'opengen':
             return L(f'{n["arg"]}세대가 열렸다! 풀숲에서 새 포켓몬이 나온다.', f'Gen {n["arg"]} is open! New Pokémon in the tall grass.'), False
         if n['kind'] == 'streak':
@@ -1234,12 +1256,13 @@ def incubate(st, km, n, t=None):
 
 def hatch(st, t, rng=random):
     """다 자란 알을 부화한다 — 품을 때 고른 종이 태어난다. 이로치와 개체값(최소 IV_FLOOR)은 이때 정한다. [(번호, 이로치)]."""
-    out = []
-    for e in [e for e in st.get('eggs', []) if t - e['base'] >= e['need']]:
+    out, ready = [], [e for e in st.get('eggs', []) if t - e['base'] >= e['need']]
+    g0 = opened_gen(st) if ready else GENS
+    for e in ready:
         st['eggs'].remove(e)
         n, km = e['id'], egg_km(e)
         shiny = rng.random() < shiny_rate(st, n, EGG_SHINY) * EGG_KM_SHINY.get(km, 1)
-        st['box'].append({'id': n, 'xp': 0, 'iv': roll_iv(rng, IV_FLOOR), **({'shiny': True} if shiny else {})})
+        st['box'].append({'id': n, 'iv': roll_iv(rng, IV_FLOOR), **({'shiny': True} if shiny else {})})
         research_bump(st, n, 'c')
         for key in ('seen', 'caught') + (('shiny',) if shiny else ()):
             _mark(st, key, n)
@@ -1248,6 +1271,8 @@ def hatch(st, t, rng=random):
         tell(st, 'hatch', f'{n}{"*" if shiny else ""}')  # 덤 볼은 없앴다(2026-12-07 사용자)
         bump(st, 'hatch')
         out.append((n, shiny))
+    if ready and opened_gen(st) > g0:  # 부화로 도감 90% 를 채워 다음 세대가 열렸다(2026-12-14 사용자)
+        tell(st, 'opengen', str(opened_gen(st)))
     return out
 
 
@@ -1342,9 +1367,9 @@ FUSE_ITEMS = {646: ('유전자쐐기', 'DNA Splicers'), 800: ('네크로플러�
 
 
 def bag_items(st):
-    """가방 화면 — [(키, 개수)]. 가진 것만: 이상한사탕 · 알(egg:<km>, 종류 순) · 병뚜껑 · 특수 모습 아이템(stone:<모습>) · 옛 범용 다이수프."""
+    """가방 화면 — [(키, 개수)]. 물약 병(늘 — 양은 화면이 t 로 센다)과 가진 것만: 이상한사탕 · 알(egg:<km>, 종류 순) · 병뚜껑 · 특수 모습 아이템(stone:<모습>) · 옛 범용 다이수프."""
     items = st.get('items', {})
-    out = ([('candy', st['candy'])] if st.get('candy') else []) + \
+    out = [('potion', None)] + ([('candy', st['candy'])] if st.get('candy') else []) + \
         [(f'egg:{km}', c) for km in _pokedata.EGG_KM if (c := st.get('egg_bag', {}).get(str(km), 0)) > 0] + \
         [(k, items[k]) for k in ('gcap', 'cap') if items.get(k)] + \
         sorted(((k, c) for k, c in items.items() if c > 0 and k.startswith('stone:')), key=lambda kc: int(kc[0].split(':')[1])) + \
@@ -1354,14 +1379,14 @@ def bag_items(st):
 
 def item_targets(st, key, query=''):
     """그 아이템을 쓸 수 있는 포켓몬 [(가방 번호, 바꾸기 화면의 칸 번호들, 지금 쓸 수 있나, 못 쓰는 까닭)] — 레벨 높은 것부터.
-    이상한사탕은 진화할 수 있는 포켓몬, 그 밖엔 change_options 에 그 아이템 칸이 있는 포켓몬(합체는 합체 상대가 가방에 있는 기본 포켓몬)."""
+    이상한사탕·물약은 진화할 수 있는 포켓몬(물약 몫은 화면·쓸 때 센다), 그 밖엔 change_options 에 그 아이템 칸이 있는 포켓몬(합체는 합체 상대가 가방에 있는 기본 포켓몬)."""
     out, q = [], query.lower()
-    top = opened_gen(st) if key == 'candy' else 0  # 한 번만 — 포켓몬마다 다시 세면 1,040마리에 3.8초, 키마다 렉(2026-12-11 사용자)
+    top = opened_gen(st) if key in ('candy', 'potion') else 0  # 한 번만 — 포켓몬마다 다시 세면 1,040마리에 3.8초, 키마다 렉(2026-12-11 사용자)
     for i in bag_order(st, None, 1):
         m = st['box'][i]
         if q not in name(m['id']).lower():  # 이름 찾기
             continue
-        if key == 'candy':
+        if key in ('candy', 'potion'):
             if any(gen(c) <= top for c in evo_next(m['id'])):  # evolutions() 가 비지 않음과 같다(열린 세대 안의 다음 모습)
                 out.append((i, [], True, ''))
             continue
@@ -1381,6 +1406,8 @@ def item_name(key):
         return L('은색 병뚜껑', 'Bottle Cap') if key == 'cap' else L('금색 병뚜껑', 'Gold Bottle Cap')
     if key == 'candy':
         return L('이상한사탕', 'Rare Candy')
+    if key == 'potion':
+        return L('물약', 'Potion')
     if key.startswith('egg:'):  # 가방의 알 — 종류별(2026-12-07)
         return L(f'알({key[4:]}km)', f'{key[4:]} km egg')
     if key.startswith('fuse:'):  # 2026-11-12 전 저장의 합체 도구(load 가 stone:<합체 모습> 으로 옮긴다)
@@ -1652,7 +1679,7 @@ def dex_summary(st, g):
 
 
 def use_candy(st, t, rng=random, i=None):
-    """이상한사탕 — 가방 i 번째(없으면 동료)가 진화할 수 있는 모습이 있으면 경험치와 상관없이 바로 진화. 진화한 번호 · 못 쓰면 None.
+    """이상한사탕 — 가방 i 번째(없으면 동료)가 진화할 수 있는 모습이 있으면 물약 없이 바로 진화. 진화한 번호 · 못 쓰면 None.
     가방에서 아무 포켓몬에게나 쓴다(2026-11-05 — 가방이 아이템 화면이 되며)."""
     i = st['partner'] if i is None else i
     if st.get('candy', 0) <= 0 or i is None:
@@ -1664,20 +1691,25 @@ def use_candy(st, t, rng=random, i=None):
     return _evolve(st, t, rng, i)
 
 
-def evolve(st, t, rng=random):
-    if not can_evolve(st, t):
+def use_potion(st, t, i, rng=random):
+    """물약 — 가방 i 번째가 진화할 수 있고 병에 그 진화 몫(need_xp)이 있으면 그만큼 덜어 진화. 진화한 번호 · 못 쓰면 None.
+    병은 쓸 때 정산한다(지금 양 − 몫, 기준 t). 동료를 진화시키면 단짝 리본(2026-12-14 사용자 — 동료 경험치를 물약 병으로 바꾸며)."""
+    m = st['box'][i]
+    if not evolutions(st, m['id'], m.get('shiny')) or potion(st, t) < need_xp(m['id']):
         return None
-    n = _evolve(st, t, rng)
-    give_ribbon(st, [st['partner']], 'partner')  # 동료로 함께 지내 진화 — 단짝 리본(사탕 진화는 아님)
+    st['potion'], st['potion_base'] = potion(st, t) - need_xp(m['id']), t
+    st.pop('potion_full', None)  # 다시 가득 차면 또 알린다
+    n = _evolve(st, t, rng, i)
+    if i == st['partner']:
+        give_ribbon(st, [i], 'partner')  # 동료와 함께 진화 — 단짝 리본(사탕 진화는 아님)
     return n
 
 
 def _evolve(st, t, rng, i=None):
     mon = st['box'][st['partner'] if i is None else i]
+    g0 = opened_gen(st)
     research_bump(st, sp(mon['id']), 'e')  # 리전폼은 원래 종 연구에(배틀 승리·포획과 같이)
-    mon['id'], mon['xp'] = rng.choice(evolutions(st, mon['id'], mon.get('shiny'))), 0  # 이로치는 이로치로 진화
-    if i is None or i == st['partner']:  # 동료의 진화 경험치는 새로 — 다른 포켓몬(사탕)은 동료 경험치를 건드리지 않는다
-        st['base'] = t
+    mon['id'] = rng.choice(evolutions(st, mon['id'], mon.get('shiny')))  # 이로치는 이로치로 진화
     st['evolved'] = st.get('evolved', 0) + 1
     bump(st, 'evolve')
     research_bump(st, sp(mon['id']), 'c')  # 진화해서 얻은 것도 그 종을 얻은 것 — 진화형 연구의 '잡기'
@@ -1689,6 +1721,8 @@ def _evolve(st, t, rng, i=None):
     _mark(st, 'caught', mon['id'])
     if mon.get('shiny'):
         _mark(st, 'shiny', mon['id'])
+    if opened_gen(st) > g0:  # 진화로 도감 90% 를 채워 다음 세대가 열렸다(2026-12-14 사용자)
+        tell(st, 'opengen', str(opened_gen(st)))
     return mon['id']
 
 
@@ -1709,18 +1743,6 @@ def dex_text(st):
     have = sum(1 for n in set(st['caught']) if gen(n) == g)
     return L(f'도감 {g}세대 {have}/{GEN_SIZE[g]} · 전체 {have_all}/{total}',
              f'Dex Gen {g} {have}/{GEN_SIZE[g]} · total {have_all}/{total}')
-
-
-def evo_status(st, t):
-    """동료의 진화 상태: ('final',) · ('locked',) · ('ready',) · ('progress', 경험치, 필요치)."""
-    m = st['box'][st['partner']]
-    n = m['id']
-    if not evo_next(n):
-        return ('final',)
-    if not opened_evolutions(st, n):
-        return ('locked',)
-    xp, need = partner_xp(st, t), need_xp(n)
-    return ('ready',) if xp >= need else ('progress', xp, need)
 
 
 def move_focus(btns, focus, key):
@@ -1750,24 +1772,16 @@ def summary(root=ROOT, awake=None):
         return [(L('저장 파일을 읽지 못함 — pokemon.json 을 확인하세요(덮어쓰지 않음)',
                    "Can't read pokemon.json — check it (not overwritten)"), 'warn', None)]
     fresh = not st.get('reward_since') or st.get('super_earned') is None
-    if reward(st) + len(hatch(st, t)) + len(check_badges(st)) or fresh:  # 허브가 켜져 있으면 포켓몬 화면을 안 열어도 보상이 들어온다 · 켠 날은 처음에 적어 둔다
+    if reward(st) + len(hatch(st, t)) + len(check_badges(st)) + potion_full(st, t) + genwait_news(st) or fresh:  # 허브가 켜져 있으면 포켓몬 화면을 안 열어도 보상이 들어온다 · 켠 날은 처음에 적어 둔다
         save(st, root)
     lines = []
     if st['partner'] is None:
         lines.append((L('동료 없음 — [ pokemon ] 에서 탐색해 잡아 보세요',
                         'No partner — explore and catch one in [ pokemon ]'), False, None))
     else:
-        n, ev = st['box'][st['partner']]['id'], evo_status(st, t)
-        p = L(f'동료 {name(n)} · ', f'Partner {name(n)} · ')
-        if ev[0] == 'final':
-            lines.append((p + L('최종 진화', 'fully evolved'), False, None))
-        elif ev[0] == 'locked':
-            lines.append((p + L('다음 세대가 열리면 진화', 'evolves once the next generation opens'), False, None))
-        elif ev[0] == 'ready':
-            lines.append((p + L('✨ 진화 가능!', '✨ ready to evolve!'), True, 1.0))
-        else:
-            left = fmt_tok(ev[2] - ev[1])
-            lines.append((p + L(f'진화까지 {left}', f'{left} to evolve'), False, ev[1] / ev[2]))
+        n, pt = st['box'][st['partner']]['id'], potion(st, t)  # 동료 줄엔 물약 병(2026-12-14 사용자 — 동료 진화 게이지 대신)
+        lines.append((L(f'동료 {name(n)} · 물약 {fmt_tok(pt)}/{fmt_tok(POTION_MAX)}', f'Partner {name(n)} · potion {fmt_tok(pt)}/{fmt_tok(POTION_MAX)}'),
+                      pt >= POTION_MAX, pt / POTION_MAX))
     k = tickets(st, t)
     nxt = fmt_tok(ENCOUNTER_EVERY - t % ENCOUNTER_EVERY)
     extra = L('야생 포켓몬이 기다리는 중!', 'A wild Pokémon is waiting!') if st['wild'] else \
@@ -2497,8 +2511,8 @@ def tidy_key(st, i):
 
 
 def tidy_targets(st):
-    """[정리]로 보낼 가방 번호 — 같은 종(이로치 빼고)이 둘 이상이면 개체값이 가장 좋은 것, 배틀 경험치가 가장 많은 것,
-    진화 경험치가 가장 많은 것만 남긴다(동료·팀은 send_away 가 지킨다)."""
+    """[정리]로 보낼 가방 번호 — 같은 종(이로치 빼고)이 둘 이상이면 개체값이 가장 좋은 것, 배틀 경험치가 가장 많은 것만
+    남긴다(동료·팀은 send_away 가 지킨다)."""
     groups = {}
     for i, m in enumerate(st['box']):
         if not m.get('shiny') and not m.get('alpha') and not made(m):
@@ -2509,8 +2523,7 @@ def tidy_targets(st):
             continue
         box = st['box']
         keep = {max(ids, key=lambda i: (sum(iv_of(box[i])), box[i].get('bxp', 0))),
-                max(ids, key=lambda i: (box[i].get('bxp', 0), sum(iv_of(box[i])))),
-                max(ids, key=lambda i: (box[i].get('xp', 0), sum(iv_of(box[i]))))}
+                max(ids, key=lambda i: (box[i].get('bxp', 0), sum(iv_of(box[i]))))}
         out += [i for i in ids if i not in keep]
     keep = {st['partner']} | set(st.get('team', []))
     return [i for i in out if i not in keep]
@@ -2696,11 +2709,11 @@ def fight(st, t, d, g, i, rng=random, today=None):
         st['league'][str(g)] = day  # 챔피언 훈장(마스터볼)은 check_badges 가
         tell(st, 'league', str(g))
         if g < GENS and not gen_done(st, g):
-            if not wild_left(st, g):
+            if not wild_left(st, g) and not gen_short(st, g):
                 tell(st, 'opengen', str(g + 1))
             else:
                 st.setdefault('genwait', []).append(g)  # load 가 또 알리지 않게
-                tell(st, 'genwait', f'{g}|{len(wild_left(st, g))}')
+                tell(st, 'genwait', f'{g}|{len(wild_left(st, g))}|{gen_short(st, g)}')
         first = True
     elif won and i != 'L' and f'gym:{g}-{i}' not in st.setdefault('gym', {}):
         st['gym'][f'gym:{g}-{i}'] = day
@@ -3002,7 +3015,8 @@ def main(scr):
         got, born = reward(st), hatch(st, t)
         released = raid_release(st)
         badges = check_badges(st)
-        if got or born or badges or fresh or released:
+        full, wait = potion_full(st, t), genwait_news(st)
+        if got or born or badges or fresh or released or full or wait:
             save(st)
         if born:
             msg = L('알이 부화했다! ', 'Eggs hatched! ') + ', '.join(('✨' if sh else '') + name(n) for n, sh in born)
@@ -3037,7 +3051,7 @@ def main(scr):
             return end + (1 if tight else 2)
 
         if view == 'main':
-            # 2026-11-05 사용자 설계: ① 맨 위 장식 · ② 동료 그림 · ③ 이름 · ④ 진화 게이지 · ⑤ 오른쪽 네모 버튼 · ⑥ 팀 3×2
+            # 2026-11-05 사용자 설계: ① 맨 위 장식 · ② 동료 그림 · ③ 이름 · ④ 물약 병 게이지(2026-12-14 — 전엔 진화 게이지) · ⑤ 오른쪽 네모 버튼 · ⑥ 팀 3×2
             x0 = w - SIDE_W if w >= 56 else w  # 오른쪽 버튼 열이 시작하는 칸 — 아주 좁으면 버튼 열 없이(아래 한 줄)
             lw = x0  # 왼쪽 글은 이 폭에서 접는다(para 는 lw - x - 1 칸)
             sy, art = draw_showcase(scr, st, 1, x0)  # 동료는 장식 두 줄 아래(sy)부터(2026-12-14 사용자)
@@ -3055,17 +3069,9 @@ def main(scr):
                 put(scr, y, px, plabel, gold if m.get('shiny') else curses.A_BOLD)
                 btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(max(2, pr)))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
                 navbtns.append((y, px, px + memo_w(plabel), 'partner_pick', plabel))
-                ev = evo_status(st, t)
-                if ev[0] == 'final':
-                    put(scr, y + 1, px, L('최종 진화', 'fully evolved'), curses.A_DIM)
-                elif ev[0] == 'locked':
-                    put(scr, y + 1, px, L('진화는 다음 세대가 열리면', 'evolves once the next generation opens'), curses.A_DIM)
-                elif ev[0] == 'ready':
-                    x = put(scr, y + 1, px, L('✨ 진화할 수 있다!', '✨ It can evolve!'), curses.A_BOLD)
-                    button(y + 1, x + 2, L('진화', 'evolve'), 'evolve')
-                else:
-                    x = put(scr, y + 1, px, L('진화 ', 'Evolve '))
-                    put(scr, y + 1, x, f'{bar(ev[1] / ev[2], max(6, min(16, x0 - x - 16)))} {fmt_tok(ev[1])}/{fmt_tok(ev[2])}')
+                pt = potion(st, t)  # 물약 병 — 가방에서 아무 포켓몬에게 쓴다(2026-12-14 사용자)
+                x = put(scr, y + 1, px, L('물약 ', 'Potion '))
+                put(scr, y + 1, x, f'{bar(pt / POTION_MAX, max(6, min(16, x0 - x - 17)))} {fmt_tok(pt)}/{fmt_tok(POTION_MAX)}', curses.A_BOLD if pt >= POTION_MAX else 0)
             y = sy + pr + 1  # 팀은 동료 그림 아래 한 줄 띄고
             # 아래 글(알 · 주간 과제 · 볼 · 메시지)이 차지할 줄을 먼저 세고, 남은 줄로 팀 칸 크기를 정한다 — 패널 크기에 맞춰
             today = datetime.now().astimezone().strftime('%Y-%m-%d')
@@ -3179,7 +3185,8 @@ def main(scr):
             sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, (key, c) in enumerate(rows[top:top + body]):
-                text = item_name(key) + (L(f'  {c}개', f'  ×{c}') if c is not None else L('  (도구 — 재료 포켓몬이 사라진다)', '  (tool — uses up the partner Pokémon)'))
+                text = item_name(key) + (f'  {fmt_tok(potion(st, t))}/{fmt_tok(POTION_MAX)}' if key == 'potion' else
+                                         L(f'  {c}개', f'  ×{c}') if c is not None else L('  (도구 — 재료 포켓몬이 사라진다)', '  (tool — uses up the partner Pokémon)'))
                 btns.append((2 + k, 1, w - 1, ('bagitem', top + k)))
                 put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, curses.A_REVERSE if top + k == sel else 0)
             if not rows:
@@ -3206,8 +3213,8 @@ def main(scr):
             x = button(h - 1, 1, L('품기', 'incubate'), 'use_sel')
             button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'use':  # 가방 → 아이템 → 쓸 포켓몬(F 이름 찾기 — 자리 고르기와 같게, 2026-11-06 사용자)
-            rows = item_targets(st, ukey, query)
-            put(scr, 1, 1, msg or item_name(ukey) + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
+            rows, pt = item_targets(st, ukey, query), potion(st, t)
+            put(scr, 1, 1, msg or item_name(ukey) + (f' {fmt_tok(pt)}' if ukey == 'potion' else '') + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
                                                     L(f' — 누구에게 쓸까 · F 찾기{f" ({query})" if query else ""} · Enter', f' — use on whom? · F find{f" ({query})" if query else ""} · Enter')),
                 curses.A_BOLD if searching else curses.A_DIM)
             body = h - 4
@@ -3216,10 +3223,12 @@ def main(scr):
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, (i, ks, ok, why) in enumerate(rows[top:top + body]):
                 mm = st['box'][i]
-                text = (f'⚔ ' if i in st.get('team', []) else '♥ ' if i == st['partner'] else '  ') + ('◆' if mm.get('alpha') else '') + bag_text(mm, w - 7) + ('' if ok else f'  · {why}')
+                cost = need_xp(mm['id']) if ukey == 'potion' else 0  # 물약은 줄마다 드는 양 — 병이 모자라면 흐리게
+                text = (f'⚔ ' if i in st.get('team', []) else '♥ ' if i == st['partner'] else '  ') + ('◆' if mm.get('alpha') else '') + \
+                    (bag_text(mm, w - 13) + f'  {fmt_tok(cost)}' if cost else bag_text(mm, w - 7) + ('' if ok else f'  · {why}'))
                 btns.append((2 + k, 1, w - 1, ('userow', top + k)))
                 put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text,  # 이로치는 금색 — 같은 종이 여럿이면 구별이 안 됐다(2026-12-09 사용자)
-                    (gold if mm.get('shiny') else 0) | (curses.A_REVERSE if top + k == sel else 0) | (0 if ok else curses.A_DIM))
+                    (gold if mm.get('shiny') else 0) | (curses.A_REVERSE if top + k == sel else 0) | (0 if ok and cost <= pt else curses.A_DIM))
             if not rows:
                 para(scr, 2, L('이 아이템을 쓸 수 있는 포켓몬이 없다.', 'No Pokémon can use this item.'), w, curses.A_DIM)
             else:
@@ -3821,7 +3830,7 @@ def main(scr):
                 put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, attr)
             if not rows:
                 put(scr, 2, 1, L(f'"{query}" — 찾는 포켓몬이 없습니다.', f'"{query}" — no match.') if dg == 0 else
-                    L(f'잠김 — {dg - 1}세대 도감을 채우면 열립니다.', f'Locked — complete the Gen {dg - 1} Pokédex to open it.'))
+                    L(f'잠김 — {dg - 1}세대: 도감 100%, 또는 챔피언·야생 전부·도감 90%', f'Locked — Gen {dg - 1}: dex 100%, or champion + all wild + 90%'))
             if dg == 0 and (searching or query):
                 put(scr, h - 2, 1, fit(L(f'찾기: {query}▏ · Enter 확정 · Esc 지우기', f'find: {query}▏ · Enter keep · Esc clear') if searching else
                                        L(f'찾기 "{query}" — {len(rows)}마리 · F 고치기', f'find "{query}" — {len(rows)} · F edit'), w - 2),
@@ -4198,6 +4207,9 @@ def main(scr):
                 before = name(st['box'][i]['id'])
                 if not ok:
                     msg = L(f'아직 못 쓴다 — {why}', f'Not yet — {why}')
+                elif ukey == 'potion' and potion(st, t) < need_xp(st['box'][i]['id']):
+                    short = fmt_tok(need_xp(st['box'][i]['id']) - potion(st, t))
+                    msg = L(f'물약이 {short} 모자라다', f'{short} more potion needed')
                 elif ukey == 'cap' or ukey != 'candy' and len(ks) > 1:  # 고를 게 더 있다(병뚜껑 능력치·개수, 합체 상대 둘) — 바꾸기 화면에서
                     use_sel = act[1]
                     view, chg, chg_from, chg_only, sel, top, msg, confirm, cap_n = 'change', i, 'use', ks, 0, 0, '', None, 1
@@ -4207,8 +4219,8 @@ def main(scr):
                         if ukey.startswith('stone:') and int(ukey[6:]) in ALT_FORMS else L(f'{before}에게 {item_name(ukey)} — 한 번 더 누르면 쓴다(되돌릴 수 없다)', f'{item_name(ukey)} on {before} — press again (can\'t be undone)')
                 else:
                     confirm = None
-                    if ukey == 'candy':
-                        n = use_candy(st, t, i=i)
+                    if ukey in ('candy', 'potion'):
+                        n = use_candy(st, t, i=i) if ukey == 'candy' else use_potion(st, t, i)
                         msg = L(f'오잉!? {before}의 모습이… {name(n)}(으)로 진화했다!', f'What? {before} evolved into {name(n)}!') if n else ''
                     else:
                         f = change(st, i, ks[0])
@@ -4360,7 +4372,7 @@ def main(scr):
             save(st)
         elif isinstance(act, tuple) and act[0] == 'info':
             view, info = 'info', act[1]
-        elif view in ('main', 'wild') and act in ('explore', 'throw', 'super', 'hyper', 'master', 'run', 'evolve', 'candy'):
+        elif view in ('main', 'wild') and act in ('explore', 'throw', 'super', 'hyper', 'master', 'run'):
             if act == 'explore':
                 got = explore(st, t)
                 if not got:
@@ -4400,10 +4412,6 @@ def main(scr):
                 if st['wild'].get('raid'):  # 레이드 보스를 놓아주면 그 주 레이드는 끝
                     raid_done(st)
                 msg, st['wild'], view = L('무사히 도망쳤다.', 'Got away safely.'), None, 'main'
-            elif act in ('evolve', 'candy'):
-                before = name(st['box'][st['partner']]['id']) if st['partner'] is not None else ''
-                n = evolve(st, t) if act == 'evolve' else use_candy(st, t)
-                msg = L(f'오잉!? {before}의 모습이… {name(n)}(으)로 진화했다!', f'What? {before} evolved into {name(n)}!') if n else ''
             save(st)
 
 
@@ -4412,9 +4420,11 @@ def selftest():
     import struct
     import tempfile
 
-    def unlock(st, top, mark='x'):  # top 세대까지 열기 — 아래 세대 챔피언 승리 + 그 세대 야생 종 전부 포획(opened_gen)
+    def unlock(st, top, mark='x'):  # top 세대까지 열기 — 아래 세대 챔피언 승리 + 그 세대 야생 종 전부 + 도감 목표(gen_target)까지 뒤 번호부터(opened_gen)
         st['league'] = {**st.get('league', {}), **{str(g): mark for g in range(1, top)}}
         st['caught'] = st['caught'] + [n for n in DEX if gen(n) < top and wild_ok(n) and n not in st['caught']]
+        for g in range(1, top):
+            st['caught'] += [n for n in reversed(DEX) if gen(n) == g and n not in st['caught']][:gen_short(st, g)]  # 시험이 쓰는 앞 번호(스타팅 등)는 비워 둔다
         return st
     import zlib
     assert len(DEX) == 1025 and GENS == 9 and GEN_SIZE[1] == 151
@@ -4444,6 +4454,17 @@ def selftest():
     assert load(ob)['thrown'] == {'balls': 200, 'super': 100, 'hyper': 20} and all(trade_lock(load(ob), k) is None for k in range(len(TRADES)))
     save({**new_state(), 'thrown': {'balls': 3}}, ob)
     assert load(ob)['thrown'] == {'balls': 3} and trade_lock(load(ob), 0) == ('balls', 200, 3) and new_state()['thrown'] == {}
+    # 물약 병 전 저장(2026-12-14 사용자) — 가방에 남긴 진화 경험치 + 동료 몫(xp + t − base)으로 병을 채운다: 한 번만 세고, 넘치면 POTION_MAX
+    old = {k: v for k, v in new_state().items() if k not in ('potion', 'potion_base')}
+    with open(f'{ob}/pokemon.json', 'w', encoding='utf-8') as f:
+        json.dump({**old, 'box': [{'id': 1, 'xp': 1_000}, {'id': 4, 'xp': 20_000}], 'partner': 0, 'base': 500}, f)
+    mg_ = load(ob)
+    assert potion(mg_, 800) == 1_000 + 300 + 20_000
+    save(mg_, ob)
+    assert potion(load(ob), 800) == 21_300 and potion(load(ob), 900) == 21_400  # 다시 불러도 두 번 세지 않는다
+    with open(f'{ob}/pokemon.json', 'w', encoding='utf-8') as f:
+        json.dump({**old, 'box': [{'id': 1, 'xp': 1_500_000}, {'id': 4, 'xp': 900_000}], 'partner': 0, 'base': 0}, f)
+    assert load(ob)['potion'] == POTION_MAX and potion(load(ob), 10**9) == POTION_MAX
     # 지운 훈장(2026-12-14 사용자)은 불러올 때 받은 것·장식에서 빠진다 — 체육관 배지 장식은 그대로 · 옛 소식의 번호는 이름 대신 번호로
     save({**new_state(), 'badges': {'catch1': 'd', 'super10': 'd', 'catch_ball': 'd', 'gen1': 'd'}, 'gym': {'gym:1-0': 'd'},
           'showcase': ['catch1', 'gym:1-0', 'gen1', 'catch_ball', 'hyper1'], 'exchanged': 3}, ob)
@@ -4457,7 +4478,7 @@ def selftest():
     # 반드시 잡히는 난수로 포획 → 첫 포획은 자동으로 동료
     st['wild'] = {'id': 1, 'balls': 3}
     assert throw(st, t, type('R', (), {'random': lambda s: 0.0})()) == 'caught'
-    assert st['partner'] == 0 and 1 in st['caught'] and st['base'] == t
+    assert st['partner'] == 0 and 1 in st['caught']
     assert st['balls'] == 1  # 포획 보상
     # 빗나가기 3번이면 도망
     st['wild'], st['balls'] = {'id': 19, 'balls': 3}, 0
@@ -4622,15 +4643,15 @@ def selftest():
     assert catch_chance(cc, 'ball') == 0 and catch_chance(cc, 'hyper') == 0.4
     cc['wild'] = {'id': 19, 'balls': 3, 'alpha': True}
     assert catch_chance(cc, 'ball') == catch_rate(19) * 0.5
-    # 가방 = 아이템: 가진 것만 한 줄씩 · 아이템마다 쓸 수 있는 포켓몬 · 사탕은 아무 포켓몬에게(동료 경험치는 그대로)
+    # 가방 = 아이템: 물약 병(늘)과 가진 것만 한 줄씩 · 아이템마다 쓸 수 있는 포켓몬 · 사탕은 아무 포켓몬에게(물약 병은 그대로)
     bg = {**new_state(), 'box': [{'id': 25, 'xp': 0, 'iv': [1] * 6}, {'id': 10, 'xp': 0, 'iv': [15, 2, 3, 15, 15, 15]}, {'id': 646, 'xp': 0, 'iv': [5] * 6},
-                                 {'id': 644, 'xp': 0, 'iv': [1] * 6}], 'partner': 0, 'candy': 1, 'items': {'cap': 1, 'soup': 0, 'stone:10022': 1}, 'base': 77}
-    assert [k for k, _ in bag_items(bg)] == ['candy', 'cap', 'stone:10022']  # 합체 도구도 모습마다 개수로(2026-11-12)
-    assert {i for i, *_ in item_targets(bg, 'candy')} == {0, 1}  # 진화할 수 있는 피카츄·캐터피 — 큐레무·제크로무는 아니다
+                                 {'id': 644, 'xp': 0, 'iv': [1] * 6}], 'partner': 0, 'candy': 1, 'items': {'cap': 1, 'soup': 0, 'stone:10022': 1}, 'potion_base': 77}
+    assert [k for k, _ in bag_items(bg)] == ['potion', 'candy', 'cap', 'stone:10022']  # 합체 도구도 모습마다 개수로(2026-11-12)
+    assert {i for i, *_ in item_targets(bg, 'candy')} == {0, 1} == {i for i, *_ in item_targets(bg, 'potion')}  # 진화할 수 있는 피카츄·캐터피 — 큐레무·제크로무는 아니다
     assert [(i, len(ks)) for i, ks, ok, _ in item_targets(bg, 'cap') if i == 1] == [(1, 2)]  # 캐터피는 공·방 두 칸 — 바꾸기 화면에서 고른다
     assert [i for i, *_ in item_targets(bg, 'candy', name(10)[:2])] == [1] and item_targets(bg, 'cap', '없는이름') == []  # 이름 찾기
     assert [i for i, *_ in item_targets(bg, 'stone:10022')] == [2]
-    assert use_candy(bg, 999, i=1) == 11 and bg['box'][1]['id'] == 11 and bg['candy'] == 0 and bg['base'] == 77
+    assert use_candy(bg, 999, i=1) == 11 and bg['box'][1]['id'] == 11 and bg['candy'] == 0 and (bg['potion'], bg['potion_base']) == (0, 77)
     assert iv_text({'iv': [15] * 6}).endswith('(100%) ★') and iv_text({'iv': [0] * 6}).endswith('(0%)')
     # 박사에게: 동료·팀·이로치는 남고, 번호가 당겨져도 동료·팀이 같은 포켓몬을 가리킨다, 볼은 dupe_balls 만큼
     ps = new_state()
@@ -4651,13 +4672,16 @@ def selftest():
     assert ids(0) == [1, 3, 25, 152] and ids(1)[0] == 3 and ids(2) == [25, 1, 3, 152] and ids(0, 2) == [152]
     if L('ko', 'en') == 'ko':
         assert ids(3) == [3, 1, 152, 25]  # 이상해꽃 · 이상해씨 · 치코리타 · 피카츄
-    # 경험치: 15만 넘으면 이상해씨 → 이상해풀, 다음은 40만
-    assert not can_evolve(st, t + 149_999) and can_evolve(st, t + 150_000)
-    assert evolve(st, t + 150_000, rng) == 2 and 2 in st['caught'] and partner_xp(st, t + 150_000) == 0
-    # 이상해풀이 가방에 있어도 이상해씨는 진화한다(같은 모습 둘 — 중복 포획부터)
+    # 물약 병(2026-12-14 사용자): 토큰이 POTION_MAX 까지 차고(넘친 토큰은 안 쌓임), 진화에 쓰면 그 몫(이상해씨 → 이상해풀 15만, 다음은 40만)만 덜고 정산
+    st['potion'], st['potion_base'], T = 0, t, t + 10**8
+    assert potion(st, t + 149_999) == 149_999 and use_potion(st, t + 149_999, 0, rng) is None and st['box'][0]['id'] == 1  # 모자라면 그대로
+    assert potion(st, T) == POTION_MAX and potion_full(st, T) and not potion_full(st, T + 1) and st['news'][-1]['kind'] == 'potion'  # 가득 차면 한 번 알린다
+    assert use_potion(st, T, 0, rng) == 2 and 2 in st['caught'] and 'partner' in st['box'][0]['ribbons']  # 동료를 진화시키면 단짝 리본
+    assert (st['potion'], st['potion_base'], potion(st, T + 7)) == (POTION_MAX - 150_000, T, POTION_MAX - 149_993) and 'potion_full' not in st  # 다시 차면 또 알린다
+    # 이상해풀이 가방에 있어도 이상해씨는 진화한다(같은 모습 둘 — 중복 포획부터) · 동료가 아닌 포켓몬에 써도 동료는 그대로, 리본도 없다
     bar_st = new_state()
-    bar_st['box'], bar_st['caught'], bar_st['partner'] = [{'id': 1, 'xp': 10**9}, {'id': 2, 'xp': 0}], [1, 2], 0
-    assert can_evolve(bar_st, 0) and evolve(bar_st, 0) == 2
+    bar_st['box'], bar_st['caught'], bar_st['partner'] = [{'id': 1}, {'id': 2}], [1, 2], 1
+    assert use_potion(bar_st, 10**9, 0) == 2 and bar_st['partner'] == 1 and bar_st['box'] == [{'id': 2}, {'id': 2}] and potion(bar_st, 10**9) == POTION_MAX - 150_000
     # 이브이: 샤미드가 가방에 있으면 남은 둘 중에서만
     bar_st['box'] = [{'id': 133, 'xp': 10**9}, {'id': 134, 'xp': 0}]
     bar_st['partner'] = 0
@@ -4669,20 +4693,19 @@ def selftest():
     assert (depth(25), depth(26), depth(172), depth(466)) == (0, 1, 0, 2) and need_xp(25) == 150_000
     # 더 진화하지 않는 전설·환상은 3단계 최종형 레벨: 뮤츠 · 뮤 · 실버디(1단계 최종) · 가라르 프리져 — 진화하는 코스모그, 보통 켄타로스는 그대로
     assert [box_level({'id': n}) for n in (150, 151, 773, 10169, 789, 128)] == [_battle.level(2, 0)] * 4 + [_battle.level(0, 0)] * 2
-    # 동료를 바꿔도 쌓인 경험치는 그 포켓몬에게 남고, 이브이는 1세대에선 1세대 진화형만
-    st['box'].append({'id': 133, 'xp': 0})
-    set_partner(st, t + 160_000, 1)
-    assert st['box'][0]['xp'] == 10_000
-    assert evolve(st, t + 310_000, rng) in (134, 135, 136)
-    # 잠긴 진화: 1세대에서 에레브(125)는 진화형(4세대 에레키블)이 잠겨 있다
-    st['box'].append({'id': 125, 'xp': 10**9})
-    set_partner(st, t, 2)
-    assert evo_status(st, t)[0] == 'locked' and not can_evolve(st, t)
+    # 동료를 바꿔도 병은 그대로, 이브이는 1세대에선 1세대 진화형만
+    st['box'].append({'id': 133})
+    set_partner(st, T, 1)
+    assert potion(st, T) == POTION_MAX - 150_000 and use_potion(st, T, 1, rng) in (134, 135, 136)
+    # 잠긴 진화: 1세대에서 에레브(125)는 진화형(4세대 에레키블)이 잠겨 있다 — 물약 목록에 없고 써도 그대로
+    st['box'].append({'id': 125})
+    set_partner(st, T, 2)
+    assert 2 not in [i for i, *_ in item_targets(st, 'potion')] and use_potion(st, T, 2) is None and st['box'][2]['id'] == 125
     # 1세대를 다 채우면 2세대가 열리고, 에레브는 아직(4세대) 잠김, 2세대 야생엔 2세대만
     st['caught'] = [n for n in DEX if gen(n) == 1]
     assert current_gen(st) == 2 and all(gen(n) == 2 for n in wild_pool(st))
     assert 172 in wild_pool(st)[:5]  # 피츄가 앞쪽
-    assert evo_status(st, t)[0] == 'locked'
+    assert not opened_evolutions(st, 125)
     st['caught'] = list(DEX)
     assert current_gen(st) is None and wild_pool(st) == [] and dex_text(st).startswith(L('도감 완성', 'Pokédex complete'))
     # 모든 세대가 끝까지 채워질 수 있나: 같은 세대 진화형은 그 세대에서 야생으로 나오는 조상이 있어야 한다
@@ -4694,7 +4717,7 @@ def selftest():
     # 저장·불러오기
     save(st, root)
     assert load(root)['caught'] == st['caught']
-    assert summary(root)[0][0].startswith(L('동료 ', 'Partner '))
+    assert summary(root)[0][0].startswith(L('동료 ', 'Partner ')) and L('물약', 'potion') in summary(root)[0][0]
     # 도감을 아직 안 받았으면 허브엔 안내 한 줄만(죽지 않는다)
     real, DEX = DEX, {}
     try:
@@ -4734,15 +4757,14 @@ def selftest():
     lucky = type('R', (), {'choices': lambda s, xs, weights: [25], 'random': lambda s: 0.0})()
     # (난수 0 이면 우두머리도 함께 — 개체값은 우두머리 바닥 ALPHA_IV 부터)
     assert explore(sh, ENCOUNTER_EVERY, lucky) == (25, 0) and sh['wild'] == {'id': 25, 'balls': BALLS, 'shiny': True, 'alpha': True, 'tries': 0, 'mark': 'alpha'}
-    assert throw(sh, 0, lucky) == 'caught' and sh['box'][-1] == {'id': 25, 'xp': 0, 'iv': [ALPHA_IV] * 6, 'shiny': True, 'alpha': True, 'mark': 'alpha'}
+    assert throw(sh, 0, lucky) == 'caught' and sh['box'][-1] == {'id': 25, 'iv': [ALPHA_IV] * 6, 'shiny': True, 'alpha': True, 'mark': 'alpha'}
     assert sh['shiny'] == [25]
     assert explore(sh, 2 * ENCOUNTER_EVERY, lucky) == (25, 0) and sh['wild']
     sh['wild'] = None
     # 이로치 동료는 기본 라이츄가 가방에 있어도 진화하고, 진화해도 이로치
-    sh['box'].append({'id': 26, 'xp': 0})
+    sh['box'].append({'id': 26})
     set_partner(sh, 0, 1)
-    sh['box'][1]['xp'] = 10**9
-    assert can_evolve(sh, 0) and evolve(sh, 0) == 26 and sh['box'][1]['shiny'] and 26 in sh['shiny']
+    assert use_potion(sh, 10**9, 1) == 26 and sh['box'][1]['shiny'] and 26 in sh['shiny']
     assert partner_id_of(sh) == 26 + _pokedata.SHINY
     # 볼: 전설은 하이퍼볼만(다른 볼은 쓰지 않음) · 슈퍼볼 1.5배 · 볼이 없으면 None
     lg = new_state()
@@ -4882,7 +4904,7 @@ def selftest():
             f.write(''.join(json.dumps({'at': iso(sec), 'state': stt, 'detail': d, 'text': '…'}) + '\n' for sec, stt, d in rows))
         feed._cache.clear()
     spk = new_state()
-    spk['box'], spk['partner'], spk['base'] = [{'id': 25, 'xp': 0}], 0, 0
+    spk['box'], spk['partner'] = [{'id': 25}], 0
     sjob('A', [(300, 'blocked', '물어봄')], 'blocked')
     said = speech(spk, 0, now, sd)
     assert said[1] is False and 'A' in said[0], said
@@ -4893,9 +4915,10 @@ def selftest():
     assert 'A' in speech(spk, 0, now, sd)[0] and speech(spk, 0, now, sd)[0] == L('피카츄(이)가 박수를 친다! (A 내보냄)', 'Pikachu claps! (A shipped)')
     tell(spk, 'super', now=now - 10)
     assert L('슈퍼볼', 'Great Ball') in speech(spk, 0, now, sd)[0]  # 보상 소식이 완료 반응보다 먼저
-    spk['box'][0]['xp'] = 10**9
-    assert L('빛나', 'glow') in speech(spk, 0, now, sd)[0]  # 진화 가능이 그보다 먼저
-    spk['box'][0]['xp'], spk['news'] = 0, []
+    assert potion_full(spk, POTION_MAX)
+    spk['news'][-1]['at'] = now - 5
+    assert L('물약 병', 'potion bottle') in speech(spk, 0, now, sd)[0]  # 병이 가득 찬 소식 — 나중 소식이 먼저
+    spk['news'] = []
     sjob('A', [(500, 'done', '끝')])
     assert speech(spk, 0, now, sd) is None and speech(spk, ENCOUNTER_EVERY, now, sd)[0] == L('풀숲이 흔들린다…', 'The tall grass rustles…')
     # 배지: 이룬 것을 날짜와 함께, 두 번 주지 않는다 · 세대를 완성하면 그 세대 부적 → 그 세대만 이로치 2배
@@ -4941,13 +4964,13 @@ def selftest():
     assert eg['eggs'][0] == {'id': 152, 'base': 1000, 'need': egg_steps(152) * EGG_STEP, 'km': 5} and name(152) in egg_lines(eg, 1000)[0][0]
     assert incubate(eg, 5, 1, 1000) is None and incubate(eg, 5, 4, 1000) is None
     assert incubate(eg, 5, 1, 1000) == L(f'부화 칸이 다 찼다 ({EGG_MAX}/{EGG_MAX})', f'All {EGG_MAX} incubators are busy') and eg['egg_bag']['5'] == 1
-    assert bag_items({**new_state(), 'candy': 1, 'egg_bag': {'12': 1, '5': 2, '2': 0}})[:3] == [('candy', 1), ('egg:5', 2), ('egg:12', 1)]
+    assert bag_items({**new_state(), 'candy': 1, 'egg_bag': {'12': 1, '5': 2, '2': 0}})[1:4] == [('candy', 1), ('egg:5', 2), ('egg:12', 1)]
     assert item_name('egg:5') == L('알(5km)', '5 km egg')
     need = egg_steps(152) * EGG_STEP
     assert hatch(eg, 1000 + need - 1) == []  # 덜 자랐다
     eg['eggs'], balls0 = eg['eggs'][:1], (eg['balls'], eg['super'], eg['hyper'], eg['master'])
     assert hatch(eg, 1000 + need, type('R', (), {'random': lambda s: 0.0})()) == [(152, True)]  # 고른 종 그대로 · 이로치 · 개체값 바닥값
-    assert eg['box'][-1] == {'id': 152, 'xp': 0, 'iv': [IV_FLOOR] * 6, 'shiny': True}
+    assert eg['box'][-1] == {'id': 152, 'iv': [IV_FLOOR] * 6, 'shiny': True}
     assert 152 in eg['caught'] and 152 in eg['shiny'] and not eg['eggs'] and eg['news'][-1]['kind'] == 'hatch' and eg['news'][-1]['arg'] == '152*'
     assert (eg['balls'], eg['super'], eg['hyper'], eg['master']) == balls0 and ball_name('balls', '2') == ('몬스터볼 2개', '2 Poké Balls')  # 덤 볼 없음
     # 일한 보상: 평일 +1 · 일한 토요일(11/7) +2 에 연속 하루 · 쉰 일요일(11/8)은 건너뜀 → 5일째(11/6)·10일째(11/12)에 +5
@@ -5249,8 +5272,8 @@ def selftest():
         assert evo_next(83) == [] and evo_next(52) == [53] and evo_next(194) == [195] and research_goals(83)['e'] == 0  # 보통 모습은 지방 전용 진화형으로 안 간다
         assert need_xp(10091) == STAGE_XP[0] and need_xp(10092) is None
         fm['wild'] = None
-        assert evolve(fm, 10**9) == 10092 and fm['box'][0]['id'] == 10092 and 10092 in fm['forms'] and fm['caught'] == c0
-        assert evo_status(fm, 10**9) == ('final',) and box_level(fm['box'][0]) == _battle.level(1, 0)
+        assert use_potion(fm, 10**9, 0) == 10092 and fm['box'][0]['id'] == 10092 and 10092 in fm['forms'] and fm['caught'] == c0
+        assert use_potion(fm, 10**9, 0) is None and box_level(fm['box'][0]) == _battle.level(1, 0)
         fm['team'] = [0]
         assert team_of(fm, 1) == [(0, 10092, box_level(fm['box'][0]))]  # 배틀엔 폼 번호 — 종족값·타입은 그 모습 것
         # 그림 번호: 리전폼은 'form:번호', Kitty 이미지 번호는 정수
@@ -5277,7 +5300,7 @@ def selftest():
     assert change_options(fu, 1)[0][2] is False and L('연구', 'research') in change_options(fu, 1)[0][3]  # 큐레무 연구를 마쳐야(2026-11-12)
     for key in 'c' * research_goals(646)['c'] + 'w' * research_goals(646)['w']:  # 큐레무 연구를 끝내면 유전자쐐기 — 합체 모습마다 하나(2026-11-12)
         research_bump(fu, 646, key)
-    assert fu['items'] == {'stone:10022': 1, 'stone:10023': 1} and [k for k, _ in bag_items(fu)] == ['stone:10022', 'stone:10023']
+    assert fu['items'] == {'stone:10022': 1, 'stone:10023': 1} and [k for k, _ in bag_items(fu)] == ['potion', 'stone:10022', 'stone:10023']
     assert fuse_options(fu, 0) == [] and fuse_options(fu, 1) == [(10022, 2)]  # 레시라무(4)는 동료라 못 쓰고, 재료는 팀 밖·개체값 낮은 것
     assert change_options(fu, 1) == [(10022, ('mon', 2), True, '')] and change(fu, 1, 0) == 10022
     assert fu['items']['stone:10022'] == 0 and 10022 in fu['specials']  # 도구도 사라진다 · 합체 모습도 도감 항목(2026-11-12)
@@ -5572,7 +5595,7 @@ def selftest():
     assert all(RIBBONS[r][0].endswith('-ribbon') for r in RIBBONS) and art_id('ribbon:effort-ribbon') == 'ribbon:effort-ribbon'
     # 환생 — 조건(rebirth_goals)을 다 채워야 · 동행만 데리고 · 남는 것(탐색·일한 보상·누적·회차)과 혜택
     rb2 = {**new_state(), 'box': [{'id': 25, 'xp': 5, 'iv': [15] * 6, 'nick': '번개', 'ribbons': ['champ1']}, {'id': 1, 'xp': 0}],
-           'partner': 1, 'base': 100, 'team': [0, 1], 'used': 40, 'extra': 7, 'rewarded': ['2026-11-10'], 'badges': {'catch_ball': 'd'},
+           'partner': 1, 'potion': 300_000, 'potion_base': 100, 'team': [0, 1], 'used': 40, 'extra': 7, 'rewarded': ['2026-11-10'], 'badges': {'catch_ball': 'd'},
            'gym': {'gym:1-0': 'd'}, 'tower': {'streak': 3, 'best': 99, 'run': False, 'seed': 0}, 'charms': [1], 'master': 3, 'thrown': {'balls': 500},
            'swaps': {'balls': 3, 'bp': 40}, 'sent': 9}
     rb2['caught'], rb2['shiny'] = list(DEX), [25]
@@ -5588,7 +5611,8 @@ def selftest():
     assert can_rebirth(rb2) and rebirth(rb2, 0, 500, today='2026-12-24')
     assert rb2['specials'] == [] and not rb2.get('rpts') and not rb2.get('bp')  # 모습 포인트·BP 도 새 회차에서 0부터
     assert rb2['rebirth'] == 1 and len(rb2['box']) == 1 and rb2['box'][0]['nick'] == '번개' and rb2['box'][0]['companion']
-    assert set(rb2['box'][0]['ribbons']) == {'champ1', 'rebirth'} and rb2['partner'] == 0 and rb2['base'] == 500 and rb2['team'] == [0]
+    assert set(rb2['box'][0]['ribbons']) == {'champ1', 'rebirth'} and rb2['partner'] == 0 and rb2['team'] == [0]
+    assert (rb2['potion'], rb2['potion_base'], potion(rb2, 500)) == (300_000, 100, 300_400)  # 물약 병은 탐색 기회처럼 이어진다(2026-12-14 사용자)
     assert rb2['caught'] == [25] and rb2['badges'] == {} and rb2['gym'] == {} and rb2['league'] == {} and tower_state(rb2)['best'] == 0
     assert rb2['swaps'] == {} and 'sent' not in rb2  # 교환 훈장 기록도 회차마다(2026-12-14 사용자)
     assert rb2['charms'] == [] and rb2['thrown'] == {} and (rb2['master'], rb2['hyper']) == (1, 5) and rb2['used'] == 40 and rb2['extra'] == 7 and rb2['rewarded'] == ['2026-11-10']
@@ -5626,6 +5650,29 @@ def selftest():
     assert opened_gen(lw) == 1 and wild_left(lw, 1) == [151]
     lw['wild'] = {'id': 151, 'balls': BALLS}
     assert throw(lw, 0, random.Random(1), 'master') == 'caught' and opened_gen(lw) == 2 and lw['news'][-1]['kind'] == 'opengen' and gym_left(gy)[gym_start(gy)] == ('G', 2)  # 1세대를 다 이겼으면 2세대부터
+    # 챔피언 + 야생 전부여도 도감이 목표(90%)에 하나 모자라면 닫힌 채 — 소식(genwait)은 모자란 것을 한 번, 진화로 채우면 열린다(2026-12-14 사용자)
+    gt = unlock(new_state(), 2)
+    ev = max(n for n in gt['caught'] if gen(n) == 1 and not wild_ok(n))  # 진화로만 얻는 종 하나(망나뇽)를 빼면
+    assert opened_gen(gt) == 2 and sum(1 for n in gt['caught'] if gen(n) == 1) == gen_target(1) == 136 and ev == 149
+    gt['caught'].remove(ev)
+    gt['box'], gt['partner'] = [{'id': DEX[ev][3]}], 0
+    assert not wild_left(gt, 1) and gen_short(gt, 1) == 1 and opened_gen(gt) == 1
+    assert opened_gen({**new_state(), 'caught': [n for n in DEX if gen(n) == 1]}) == 2  # 100% 는 챔피언 없이도
+    check_badges(gt, today='2026-12-14')
+    gt.update(news=[], reward_since='2026-12-14', super_earned=0)  # 허브 요약이 저장할 까닭을 genwait 하나로
+    gr = tempfile.mkdtemp()
+    save(gt, gr)
+    summary(gr)  # 허브가 알리고 저장한다 — 저장 안 하면 불러올 때마다 또 알렸다
+    gt = load(gr)
+    assert gt['genwait'] == [1] and [n['kind'] for n in gt['news']] == ['genwait'] and gt['news'][-1]['arg'] == '1|0|1' and not genwait_news(gt)
+    assert speech(gt, 0, awake=set())[0] == L('1세대 도감을 1종 더 채우면 2세대가 열린다!', 'Gen 1: catch 1 more species (90%) to open Gen 2!')
+    tell(gt, 'genwait', '1|2|5')
+    assert speech(gt, 0, awake=set())[0] == L('1세대 야생 포켓몬 2종(전설·환상 포함)을 마저 잡고 도감을 5종 더 채우면 2세대가 열린다!',
+                                               'Gen 1: catch the last 2 wild species (legendaries included) and catch 5 more species (90%) to open Gen 2!')
+    tell(gt, 'genwait', '1|3')  # 2026-12-14 전 소식 — '세대|야생 종'
+    assert speech(gt, 0, awake=set())[0] == L('1세대 야생 포켓몬 3종(전설·환상 포함)을 마저 잡으면 2세대가 열린다!',
+                                               'Gen 1: catch the last 3 wild species (legendaries included) to open Gen 2!')
+    assert use_potion(gt, 10**9, 0) == ev and opened_gen(gt) == 2 and 'opengen' in [n['kind'] for n in gt['news']]
     # 훈장 분류 — 맨 위 '장식 중', 모든 훈장이 한 분류에 한 번씩, 장식한 체육관 배지도 '장식 중'에
     mg = new_state(); mg['badges'] = {'catch_ball': 'd'}; mg['gym'] = {'gym:1-0': 'd'}; mg['showcase'] = ['catch_ball', 'gym:1-0']
     grps = medal_groups(mg)
