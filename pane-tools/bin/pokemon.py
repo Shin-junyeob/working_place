@@ -3065,10 +3065,11 @@ def main(scr):
                 art = join_art(art, pic)
                 px = pic[5] + 3 if pic else 1
                 y = sy + (pr - 2) // 2  # 이름·게이지 두 줄은 그림 높이의 가운데에
-                plabel = (L('✨이로치 ', '✨shiny ') if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f'  Lv.{box_level(m)}'
-                put(scr, y, px, plabel, gold if m.get('shiny') else curses.A_BOLD)
+                nx = put(scr, y, px, L('동료 포켓몬', 'Partner'), gold) + 1  # 라벨은 이로치와 같은 금색(2026-12-14 사용자)
+                plabel = fit((L('✨이로치 ', '✨shiny ') if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f'  Lv.{box_level(m)}', max(4, x0 - nx - 2))
+                put(scr, y, nx, plabel, gold if m.get('shiny') else curses.A_BOLD)
                 btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(max(2, pr)))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
-                navbtns.append((y, px, px + memo_w(plabel), 'partner_pick', plabel))
+                navbtns.append((y, nx, nx + memo_w(plabel), 'partner_pick', plabel))
                 pt = potion(st, t)  # 물약 병 — 가방에서 아무 포켓몬에게 쓴다(2026-12-14 사용자)
                 x = put(scr, y + 1, px, L('물약 ', 'Potion '))
                 put(scr, y + 1, x, f'{bar(pt / POTION_MAX, max(6, min(16, x0 - x - 17)))} {fmt_tok(pt)}/{fmt_tok(POTION_MAX)}', curses.A_BOLD if pt >= POTION_MAX else 0)
