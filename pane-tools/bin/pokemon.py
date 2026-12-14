@@ -960,6 +960,18 @@ def hearts(m):
     return '♥' * friend_lv(m) + '♡' * (len(FRIEND_LV) - friend_lv(m))
 
 
+def friend_text(m):
+    """메인 동료 둘째 줄 — '친밀도 ♥♡♡♡♡ 12/25'(다음 단계까지), 5단계면 '단짝'."""
+    f, lv = m.get('friend', 0), friend_lv(m)
+    return L('친밀도 ', 'Friendship ') + hearts(m) + ' ' + (f'{f}/{FRIEND_LV[lv]}' if lv < len(FRIEND_LV) else L('단짝', 'best friends'))
+
+
+def bag_label(st, t):
+    """오른쪽 [가방] 버튼 — 물약 병이 찬 비율을 붙인다(2026-12-14 사용자: 동료 이름 아래 게이지가 동료의 진화 게이지처럼 보였다)."""
+    pt = potion(st, t)
+    return L('가방', 'bag') + (' 🧪' + (L('가득', 'full') if pt >= POTION_MAX else f'{int(pt * 100 / POTION_MAX)}%'))
+
+
 def befriend(st, k):
     """지금 동료의 친밀도 +k — 5단계가 되면 단짝 리본 한 번(소식은 give_ribbon, 2026-12-14 사용자). 동료가 없으면 0."""
     i = st['partner']
@@ -3104,7 +3116,7 @@ def main(scr):
             return end + (1 if tight else 2)
 
         if view == 'main':
-            # 2026-11-05 사용자 설계: ① 맨 위 장식 · ② 동료 그림 · ③ 이름 · ④ 물약 병 게이지(2026-12-14 — 전엔 진화 게이지) · ⑤ 오른쪽 네모 버튼 · ⑥ 팀 3×2
+            # 2026-11-05 사용자 설계: ① 맨 위 장식 · ② 동료 그림 · ③ 이름 · ④ 친밀도(2026-12-14 — 전엔 진화 게이지, 물약 병은 [가방] 버튼으로) · ⑤ 오른쪽 네모 버튼 · ⑥ 팀 3×2
             x0 = w - SIDE_W if w >= 56 else w  # 오른쪽 버튼 열이 시작하는 칸 — 아주 좁으면 버튼 열 없이(아래 한 줄)
             lw = x0  # 왼쪽 글은 이 폭에서 접는다(para 는 lw - x - 1 칸)
             sy, art = draw_showcase(scr, st, 1, x0)  # 동료는 장식 두 줄 아래(sy)부터(2026-12-14 사용자)
@@ -3119,14 +3131,11 @@ def main(scr):
                 px = pic[5] + 3 if pic else 1
                 y = sy + (pr - 2) // 2  # 이름·게이지 두 줄은 그림 높이의 가운데에
                 nx = put(scr, y, px, L('동료 포켓몬', 'Partner'), gold) + 1  # 라벨은 이로치와 같은 금색(2026-12-14 사용자)
-                plabel = fit(('✨' if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f' Lv.{box_level(m)}', max(4, x0 - nx - 7)) + \
-                    ' ' + hearts(m)  # 친밀도 하트는 늘 보이게 이름 쪽을 줄인다 — 버튼 열 앞 한 칸까지(2026-12-14 사용자)
+                plabel = fit(('✨' if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f' Lv.{box_level(m)}', max(4, x0 - nx - 1))
                 put(scr, y, nx, plabel, gold if m.get('shiny') else curses.A_BOLD)
                 btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(max(2, pr)))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
                 navbtns.append((y, nx, nx + memo_w(plabel), 'partner_pick', plabel))
-                pt = potion(st, t)  # 물약 병 — 가방에서 아무 포켓몬에게 쓴다(2026-12-14 사용자)
-                x = put(scr, y + 1, px, L('물약 ', 'Potion '))
-                put(scr, y + 1, x, f'{bar(pt / POTION_MAX, max(6, min(16, x0 - x - 17)))} {fmt_tok(pt)}/{fmt_tok(POTION_MAX)}', curses.A_BOLD if pt >= POTION_MAX else 0)
+                put(scr, y + 1, px, fit(friend_text(m), max(4, x0 - px - 1)))  # 물약 병은 [가방] 버튼에(bag_label)
             y = sy + pr + 1  # 팀은 동료 그림 아래 한 줄 띄고
             # 아래 글(알 · 주간 과제 · 볼 · 메시지)이 차지할 줄을 먼저 세고, 남은 줄로 팀 칸 크기를 정한다 — 패널 크기에 맞춰
             today = datetime.now().astimezone().strftime('%Y-%m-%d')
@@ -3141,7 +3150,7 @@ def main(scr):
             explore_label = L('앗! 야생', 'Wild!') if st['wild'] else (L(f'{habitat(st)[1]} 탐색 {k}', f'{habitat(st)[2]} {k}') if k < 10 else L(f'{habitat(st)[1]} {k}', f'{habitat(st)[2]} {k}')) if k > 0 else \
                 L(f'다음 {fmt_tok(ENCOUNTER_EVERY - t % ENCOUNTER_EVERY)}', f'next {fmt_tok(ENCOUNTER_EVERY - t % ENCOUNTER_EVERY)}')
             # 이름을 explore 라 하면 탐색 함수를 가려 눌렀을 때 꺼졌다(2026-11-05)
-            side = [(explore_label, 'encounter' if st['wild'] else 'explore'), (L('도감', 'dex'), 'dex'), (L('가방', 'bag'), 'box'), (L('교환', 'trade'), 'trade'),
+            side = [(explore_label, 'encounter' if st['wild'] else 'explore'), (L('도감', 'dex'), 'dex'), (bag_label(st, t), 'box'), (L('교환', 'trade'), 'trade'),
                     (L('훈장', 'medals'), 'badges'), (L('체육관', 'gyms'), 'gyms'), (L('닫기 q', 'close q'), 'close')]
             bw = lambda lb: memo_w(f'[{lb.removesuffix(" q") if w < 50 else lb}]') + 1 if tight else memo_w(f'[ {lb} ]') + 2  # noqa: E731 — button() 과 같은 폭
             btn_rows = wrap_widths([bw(lb) for lb, _ in side], w) if x0 >= w else []
@@ -4620,6 +4629,10 @@ def selftest():
     fr['partner'] = 1
     assert befriend(fr, FRIEND_HATCH) and fr['box'][1]['friend'] == 2 and fr['box'][0]['friend'] == 105 and befriend({**new_state()}, 3) == 0
     assert memo_w(hearts({})) == len(FRIEND_LV)  # 하트는 cw 1칸씩 — 이름 줄 폭 계산과 같게
+    # 동료 둘째 줄은 친밀도(다음 단계까지), 물약 병은 [가방] 버튼에 비율로(2026-12-14 사용자)
+    assert friend_text({'friend': 12}).endswith('♥♡♡♡♡ 12/25') and friend_text({'friend': 100}).endswith(L('단짝', 'best friends'))
+    pb = {**new_state(), 'potion': POTION_MAX // 4, 'potion_base': 0}
+    assert bag_label(pb, 0).endswith('🧪25%') and bag_label({**pb, 'potion': POTION_MAX}, 0).endswith(L('🧪가득', '🧪full'))
     class DittoRng:  # 메타몽을 뽑고, 피카츄로 변신, 이로치·우두머리는 아님
 
         def random(self): return 0.5
