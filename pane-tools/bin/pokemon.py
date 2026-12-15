@@ -1025,6 +1025,17 @@ def wild_fight(st, rng=random):
     return won, befriend(st, FRIEND_WIN if won else FRIEND_LOSE), ev
 
 
+def wild_result(pn, wn, won, k, w):
+    """야생 배틀 결과 한 줄 — 메인 화면 💬 줄(tw, 62칸 패널이면 44칸)에 ♥+k 까지 한 줄로(2026-12-15 — 전엔 접혀 ♥ 가 잘렸다).
+    ♥+k 를 맨 앞에 두고, 넘치면 이름을 자른다 — 동료 이름이 먼저 줄고 야생 이름이 남는 칸을 쓴다."""
+    width = max(10, (w - SIDE_W if w >= 56 else w) - 1) - memo_w('💬 ')  # 메인 화면의 tw 와 같은 식
+    t = L('♥+{k} {p} 승리! 이제 잡을 수 있다', '♥+{k} {p} won! Now you can catch it') if won else \
+        L('♥+{k} {p} 패배… 야생 {w} 도망', '♥+{k} {p} lost… wild {w} fled')
+    room = width - memo_w(t.format(k=k, p='', w=''))
+    p = fit(pn, room - (0 if won else min(memo_w(wn), room // 2)))
+    return t.format(k=k, p=p, w=fit(wn, room - memo_w(p)))
+
+
 def wild_level(st, n, d, mine):
     """야생 배틀 레벨 — 막 잡은 그 종의 레벨(box_level), 일반 종은 세대 하한까지 올린다(전설·환상은 그대로).
     올린 몫은 동료 레벨 mine 을 넘지 않는다 — 친밀도를 올리려 둔 약한 동료도 예전처럼 이길 수 있게(2026-12-14 사용자).
@@ -4527,8 +4538,7 @@ def main(scr):
                 if fought:  # 배틀 화면으로 한 줄씩 보여 주고(2026-12-14 사용자 — 전엔 결과 한 줄뿐이라 싸운 줄 몰랐다), 끝나면 이겼으면 만남 화면 · 졌으면 메인
                     pm = st['box'][st['partner']]
                     pn, wn = mon_name(pm), ('✨' if wd0.get('shiny') and not wd0.get('disguise') else '') + name(got[0])
-                    msg = L(f'{pn}(이)가 이겼다! 이제 잡을 수 있다 ♥+{fought[1]}', f'{pn} won! Now you can catch it ♥+{fought[1]}') if fought[0] else \
-                        L(f'{pn}(이)가 졌다… 야생 {wn}(은)는 도망쳤다 ♥+{fought[1]}', f'{pn} lost… the wild {wn} fled ♥+{fought[1]}')
+                    msg = wild_result(pn, wn, fought[0], fought[1], w)
                     battle_now = {'ev': fought[2], 'k': 0, 'won': fought[0], 'first': False, 'xp': 0, 'ups': [], 'key': '', 'wild': msg,
                                   'shiny': {pm['id']} if pm.get('shiny') else set(), 'foe_shiny': bool(wd0.get('shiny') and not wd0.get('disguise'))}
                     view, msg = 'fight', ''
@@ -4695,6 +4705,12 @@ def selftest():
     assert wild_level(g1, 2, wl, 20) == box_level({'id': 2}) == 27 and wild_level(unlock(new_state(), 3), 19, wl, 85) == 40  # 진화형은 원래 레벨이 높으면 그대로 · 3세대 40
     fl = {**new_state(), 'box': [{'id': 19, 'iv': [0] * 6}], 'partner': 0, 'wild': {'id': 150, 'balls': 3}, 'seen': [150]}  # 지면 도망 — 본 것은 남는다
     assert wild_fight(fl, random.Random(1))[:2] == (False, FRIEND_LOSE) and fl['wild'] is None and throw(fl, 0) is None and 150 in fl['seen'] and fl['box'][0]['friend'] == 1
+    # 야생 배틀 결과 — 62칸 패널 메인 💬 줄(tw 47칸)에 ♥+N 까지 한 줄 · 긴 이름 쌍(12자 닉네임 + ✨지방 폼)은 이름이 잘린다 · 보통 이름은 그대로
+    for won in (True, False):
+        wr = wild_result('가나다라마바사아자차카타', '✨알로라 나인테일', won, FRIEND_WIN, 62)
+        assert memo_w('💬 ' + wr) <= 62 - SIDE_W - 1 and wr.startswith(f'♥+{FRIEND_WIN} '), wr
+    wr = wild_result('피카츄', '✨이상해씨', False, FRIEND_LOSE, 62)
+    assert memo_w('💬 ' + wr) <= 62 - SIDE_W - 1 and '피카츄' in wr and '✨이상해씨' in wr, wr
     dz = {**new_state(), 'box': [{'id': 6, 'iv': [15] * 6}], 'partner': 0, 'wild': {'id': 19, 'balls': 3, 'disguise': 25}, 'seen': [25]}
     assert all(19 not in e[2:4] for e in wild_fight(dz, random.Random(1))[2] if e[0] in ('send', 'faint', 'hit'))  # 변신한 야생은 배틀 화면에서도 변신한 모습
     nx = {**new_state(), 'wild': {'id': 19, 'balls': 3}}  # 동료 없음 · 레이드 보스 · 자료에 없는 종 → 배틀 없이 예전처럼
