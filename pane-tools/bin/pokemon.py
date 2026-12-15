@@ -9,6 +9,7 @@
   후보가 전부 가방에 있으면 후보 전체에서(wild_odds). 탐색 OLD_GEN_RATE 는 이전 세대 전체 + 지금 세대에서 계열을 다 잡은 종(old_pool) — 전설·환상은 한 종마다 OLD_LEGEND_EACH(old_pick),
   가방 속 종은 거기서도 1/10(BOXED_WEIGHT — 합체·진화로 써 버린 큐레무·파이리가 다시 잘 나오게, 2026-11-25).
 - ENCOUNTER_EVERY 토큰마다 탐색 1회. 볼 BALLS 개 + 보유 볼, 다 빗나가면 도망(나중에 다시 나온다). 잡으면 보유 볼 +1.
+  전설·환상은 프레셔스볼 CHERISH_BALLS 개도 받는다 — 그 만남에서만, 전설·환상에만, 확률 고정 CHERISH_RATE(전설 10% · 환상 5%), 던진 볼 기록엔 안 센다(2026-12-15 사용자).
 - 지금 가방에 있는 종은 다른 종의 1/10 확률로만 나온다(BOXED_WEIGHT — 지금 세대·이전 세대 섞기 모두, 가방에 없는 종이 10배). 나오면 똑같이 잡을 수 있다 — 같은 종이라도 개체값(HP·공·방·특공·특방·스피드
   여섯, 0~15, roll_iv — 목록엔 % 만)이 달라 골라 키운다. 남는 것은 [박사에게] 보내면 급에 따라 몬스터볼 1~5개(dupe_balls) — [정리]는 같은 종 중
   개체값·경험치가 가장 좋은 것만 남기고 한꺼번에. 동료·팀·이로치·우두머리와 재료로 만든 모습(made — 합체·메가 등)은 보내지 않는다(send_away).
@@ -24,8 +25,8 @@
   오르는 몫의 상한은 2세대부터 세대마다 LV_PER_GEN(level_cap — load() 가 LEVEL_CAP 에 둔다, 5세대 52 · 9세대 64).
   [추천](_battle.recommend): 일대일 어림(duel)으로 추리고, (승률, 깎은 HP 비율 — evaluate) 이 가장 오르게 하나씩 더한 뒤
   팀원 바꾸기·순서 맞바꾸기(상성이 같으면 앞 순서가 먼저 나간다). 배틀 규칙(발버둥·교체)은 _battle.py 머리말.
-- 볼 네 가지: 몬스터볼 · 슈퍼볼(1.5배) · 하이퍼볼(2배) · 마스터볼(반드시 잡힘). 전설·환상은 하이퍼볼·마스터볼로만
-  잡힌다(다른 볼은 쓰지 않고 알려만 준다). 마스터볼은 세대마다 두 개 — 8관 지방 정복과 사천왕·챔피언 첫 승리.
+- 볼 네 가지: 몬스터볼 · 슈퍼볼(1.5배) · 하이퍼볼(2배) · 마스터볼(반드시 잡힘). 전설·환상은 하이퍼볼·마스터볼과
+  만날 때 받은 프레셔스볼로만 잡힌다(다른 볼은 쓰지 않고 알려만 준다 — 셋이 다 떨어지면 도망). 마스터볼은 세대마다 두 개 — 8관 지방 정복과 사천왕·챔피언 첫 승리.
   체육관은 처음 이길 때마다 이상한사탕 1개(2026-12-07 사용자 — 전엔 하이퍼볼). [교환] → [몬스터볼]에서 볼을 위 단계로 바꾼다(TRADES — 몬스터볼 5 → 슈퍼볼,
   슈퍼볼 10 → 하이퍼볼, 하이퍼볼 5 → 마스터볼 · BP 2 → 슈퍼볼, BP 20 → 하이퍼볼). 칸은 이번 회차에 던진 볼로 열린다(TRADE_UNLOCK · trade_lock).
 - 일한 보상 — 그날 push·PR 병합·배포가 든 completed 가 하나라도 있으면 탐색 +WORK_EXPLORES(하루 한 번, 기록은 feed.py 가 읽는
@@ -71,7 +72,7 @@
 - 화면(2026-11-05 개편): 메인은 맨 위 장식 두 줄(도감 훈장 자동 dex_medals · 고른 장식 SHOWCASE_MAX) · 동료(그림·이름·물약 병 게이지, Enter 면 동료 고르기) · 팀 3×2 칸(크기는 패널에 맞춰 team_layout,
   Enter 면 그 자리 고르기 slotpick — 이름 찾기·Tab 정렬, set_slot) · 오른쪽 네모 버튼(side_buttons — 탐색·도감·가방·교환·훈장·체육관·닫기).
   풀숲 만남은 따로(view 'wild'): 가운데 포켓몬(big_art — Sixel 은 SIXEL_SCALE 배로 그려져 그만큼 당긴다) 위에 고른 볼의 포획 확률
-  (catch_chance — throw 와 같은 식), 오른쪽 볼 고르기(ball_choices · default_ball — 마스터볼은 저절로 안 고른다), 아래 [던지기]·[도망].
+  (catch_chance — throw 와 같은 식), 오른쪽 볼 고르기(ball_choices · default_ball — 프레셔스볼이 있으면 그것부터, 마스터볼은 저절로 안 고른다), 아래 [던지기]·[도망].
   가방은 아이템 목록(bag_items — 물약 병은 늘 맨 위) → Enter → 쓸 포켓몬(item_targets — 물약은 줄마다 드는 양, 알이면 품을 종 egg_choices) → 두 번 눌러 쓴다.
 - 조작은 방향키·Enter·q: 메인·만남은 위치대로 움직이고(move_geo — ↑↓ 같은 열, ←→ 옆 열), 목록 화면은 ↑↓ 로 줄, ←→ 로 아래 버튼.
   도감은 전체(열린 세대 통합, F 찾기)에서 시작해 ←→ 가 세대, 도감 상세는 ←→ 가 앞뒤 포켓몬. 교환은 Tab 정렬(SORTS, PC 설정에 저장).
@@ -118,6 +119,8 @@ TRADE_UNLOCK = {'super': ('balls', 200), 'hyper': ('super', 100), 'master': ('hy
 # BP 상점도 같은 볼 칸을 따른다(2026-12-14 사용자). 기록이 없던 저장은 모두 열린 채로(load)
 TRADES = [('balls', 'super', 5), ('super', 'hyper', 10), ('hyper', 'master', 5), ('bp', 'super', 2), ('bp', 'hyper', 20)]  # 뒤 둘은 BP 상점(2026-12-09 사용자 — 쓸 곳 없이 쌓이던 타워 BP, 마스터볼은 안 판다) · 슈퍼볼 → 하이퍼볼 20 → 10(2026-12-09 사용자 — 타워가 볼을 안 줘 하이퍼볼 구할 곳이 없었다)
 BALL_BONUS = {'ball': 1.0, 'super': 1.5, 'hyper': 2.0}  # 마스터볼은 배율 없이 반드시 잡힌다(throw)
+# 프레셔스볼: 전설·환상 만남마다 받는 볼 — 그 만남에서만, 배율 없이 고정 확률(전설 10% · 환상 5%). 초반엔 하이퍼볼·마스터볼을 구할 데가 없어 도망만 쳤다(2026-12-15 사용자)
+CHERISH_BALLS, CHERISH_RATE = 3, {1: 0.10, 2: 0.05}
 SUPER_SESSIONS = 1  # 하루에 내보낸 일을 끝낸 세션이 이만큼이면 슈퍼볼 1개 — 세션 하나만 쓰는 PC도 받게(2026-10-21 3→1)
 SHIP = re.compile(r'(?<![a-z])PRs?(?![a-z])|병합|배포|(?<![a-z])(merge|deploy|push|release)|푸시|올렸|릴리스', re.I)  # completed 요약에 이게 있으면 '내보낸 일'
 # '올렸' — 세션 요약이 'GitHub main에 올렸습니다'·'dev에 올렸습니다'로 쓰여 하루 내내 push·배포를 하고도 0이었다(2026-11-26 사용자).
@@ -931,18 +934,19 @@ def explore(st, t, rng=random):
     shiny = rng.random() < shiny_rate(st, n)  # 리전폼도 이로치·우두머리(2026-11-06 사용자 — 전엔 따로 모으던 시절 규칙으로 없었다)
     alpha = not DEX[sp(n)][5] and rng.random() < ALPHA_RATE * (REBIRTH_ALPHA if st.get('rebirth') else 1)
     mark = 'alpha' if alpha else roll_mark(rng)
+    cb = {'cherish': CHERISH_BALLS} if DEX[sp(n)][5] else {}  # 전설·환상은 프레셔스볼(2026-12-15 사용자)
     if n in FORMS:  # 리전폼 — 다른 종처럼 이미 있어도 만나서 잡는다(개체값·박사)
         ill = illusion(st) if FORMS[n][0] in ZORUA else None  # 히스이 조로아·조로아크도 환영으로
         if not ill:
             _mark(st, 'forms_seen', n)
-        st['wild'] = {'id': FORMS[n][0], 'form': n, 'balls': BALLS, **({'shiny': True} if shiny else {}),
+        st['wild'] = {'id': FORMS[n][0], 'form': n, 'balls': BALLS, **cb, **({'shiny': True} if shiny else {}),
                       **({'alpha': True, 'tries': 0} if alpha else {}), **({'disguise': ill} if ill else {}), **({'mark': mark} if mark else {})}
         return ill or n, 0
     # 메타몽은 다른 포켓몬으로 변신해, 조로아·조로아크는 내 포켓몬의 환영으로 나온다 — 잡아야 정체가 드러난다
     disguise = rng.choice(disguises(st)) if n == DITTO else illusion(st) if n in ZORUA else None
     if not (n in ZORUA and disguise):  # 환영은 내 포켓몬 모습이라 새로 본 것이 없다
         _mark(st, 'seen', disguise or n)
-    st['wild'] = {'id': n, 'balls': BALLS, **({'shiny': True} if shiny else {}), **({'alpha': True, 'tries': 0} if alpha else {}),
+    st['wild'] = {'id': n, 'balls': BALLS, **cb, **({'shiny': True} if shiny else {}), **({'alpha': True, 'tries': 0} if alpha else {}),
                   **({'disguise': disguise} if disguise else {}), **({'mark': mark} if mark else {})}
     if disguise:
         return disguise, 0
@@ -1042,10 +1046,12 @@ def disguised(e, real, show):
 
 def catch_chance(st, kind):
     """지금 야생에 kind 볼을 던졌을 때 잡힐 확률(0~1) — throw 와 같은 식. 레이드볼은 하이퍼볼과 같은 2배, 마스터볼은 1,
-    우두머리는 절반, 전설·환상에 몬스터볼·슈퍼볼은 0(던질 수 없다)."""
+    우두머리는 절반, 전설·환상에 몬스터볼·슈퍼볼은 0(던질 수 없다), 프레셔스볼은 CHERISH_RATE 고정."""
     w = st['wild']
     if w.get('raid'):
         return min(1.0, catch_rate(w['id']) * BALL_BONUS['hyper'])
+    if kind == 'cherish':
+        return CHERISH_RATE.get(DEX[w['id']][5], 0.0)
     if kind == 'master':
         return 1.0
     if DEX[w['id']][5] and kind not in ('hyper', 'master'):
@@ -1054,8 +1060,9 @@ def catch_chance(st, kind):
 
 
 def throw(st, t, rng=random, kind='ball'):
-    """볼 하나(kind: ball · super · hyper · master). 'caught' / 'missed' / 'fled' · 볼이 없으면 None ·
-    전설·환상에 하이퍼볼·마스터볼이 아니면 'needhyper'(볼을 쓰지 않는다 — 가방에서 바꿔 와 다시 던지게)."""
+    """볼 하나(kind: ball · super · hyper · master · cherish). 'caught' / 'missed' / 'fled' · 볼이 없으면 None ·
+    전설·환상에 하이퍼볼·마스터볼·프레셔스볼이 아니면 'needhyper'(볼을 쓰지 않는다 — 가방에서 바꿔 와 다시 던지게).
+    프레셔스볼은 만날 때 받은 w['cherish'] 에서 — 전설·환상에만(2026-12-15 사용자)."""
     w = st['wild']
     if w and w.get('raid'):  # 레이드 보스 — 레이드볼(만날 때 받은 RAID_BALLS 개)만, 하이퍼볼과 같은 2배
         if kind != 'ball':
@@ -1072,18 +1079,21 @@ def throw(st, t, rng=random, kind='ball'):
             st['wild'] = None
             return 'fled'
         return 'missed'
-    if not w or (w['balls'] + st['balls'] if kind == 'ball' else st[kind]) <= 0:
+    if not w or (w['balls'] + st['balls'] if kind == 'ball' else (w.get('cherish', 0) if DEX[w['id']][5] else 0) if kind == 'cherish' else st[kind]) <= 0:
         return None
-    if DEX[w['id']][5] and kind not in ('hyper', 'master'):
+    if DEX[w['id']][5] and kind not in ('hyper', 'master', 'cherish'):
         return 'needhyper'
-    if kind != 'ball':
+    if kind == 'cherish':
+        w['cherish'] -= 1
+    elif kind != 'ball':
         st[kind] -= 1
     elif w['balls'] > 0:  # 만날 때 받은 볼부터, 다 쓰면 보유 볼
         w['balls'] -= 1
     else:
         st['balls'] -= 1
     kk, th = 'balls' if kind == 'ball' else kind, st.setdefault('thrown', {})  # 교환 칸을 여는 기록(TRADE_UNLOCK) — 만날 때 받은 볼도 던진 몬스터볼
-    th[kk] = th.get(kk, 0) + 1
+    if kind != 'cherish':  # 프레셔스볼은 어느 볼 기록(훈장·교환 칸)에도 안 센다(2026-12-15 사용자)
+        th[kk] = th.get(kk, 0) + 1
     if kind == 'master' or rng.random() < catch_chance(st, kind):
         return _caught(st, t, w, rng)
     if w.get('alpha'):  # 우두머리는 ALPHA_TRIES 번 안에 못 잡으면 도망
@@ -1091,8 +1101,8 @@ def throw(st, t, rng=random, kind='ball'):
         if w['tries'] >= ALPHA_TRIES:
             st['wild'] = None
             return 'fled'
-    usable = st['hyper'] + st['master'] if DEX[w['id']][5] else w['balls'] + st['balls'] + st['super'] + st['hyper'] + st['master']
-    if usable <= 0:  # 전설·환상엔 하이퍼볼·마스터볼만 셈 — 몬스터볼이 남아도 던질 수 없다
+    usable = w.get('cherish', 0) + st['hyper'] + st['master'] if DEX[w['id']][5] else w['balls'] + st['balls'] + st['super'] + st['hyper'] + st['master']
+    if usable <= 0:  # 전설·환상엔 프레셔스볼·하이퍼볼·마스터볼만 셈 — 몬스터볼이 남아도 던질 수 없다
         st['wild'] = None
         return 'fled'
     return 'missed'
@@ -2205,17 +2215,17 @@ def side_buttons(scr, side, x0, y, h, btns, navbtns, width=None):
         y = box_button(scr, y, x0, (width or SIDE_W) - 1, label, a, btns, navbtns, tall, *attr)
 
 
-BALL_ORDER = [('ball', '몬스터볼', 'Poké'), ('super', '슈퍼볼', 'Great'), ('hyper', '하이퍼볼', 'Ultra'), ('master', '마스터볼', 'Master')]
+BALL_ORDER = [('cherish', '프레셔스볼', 'Cherish'), ('ball', '몬스터볼', 'Poké'), ('super', '슈퍼볼', 'Great'), ('hyper', '하이퍼볼', 'Ultra'), ('master', '마스터볼', 'Master')]
 
 
 def ball_choices(st):
-    """만남 화면 ② — [(볼, 개수, 던질 수 있나)]. 레이드는 레이드볼만, 전설·환상은 하이퍼볼·마스터볼만."""
+    """만남 화면 ② — [(볼, 개수, 던질 수 있나)]. 레이드는 레이드볼만, 전설·환상은 프레셔스볼·하이퍼볼·마스터볼만."""
     w = st['wild']
     if w.get('raid'):
         return [('ball', w['balls'], w['balls'] > 0)]
     legend = DEX[w['id']][5]
-    out = []
-    for kind, *_ in BALL_ORDER:
+    out = [('cherish', w['cherish'], w['cherish'] > 0)] if 'cherish' in w else []  # 프레셔스볼은 맨 위 — default_ball 이 먼저 고른다(2026-12-15 사용자)
+    for kind, *_ in BALL_ORDER[1:]:
         k = (w['balls'] or st['balls']) if kind == 'ball' else st[kind]
         out.append((kind, k, k > 0 and not (legend and kind in ('ball', 'super'))))
     return out
@@ -4491,7 +4501,7 @@ def main(scr):
             save(st)
         elif isinstance(act, tuple) and act[0] == 'info':
             view, info = 'info', act[1]
-        elif view in ('main', 'wild') and act in ('explore', 'throw', 'super', 'hyper', 'master', 'run'):
+        elif view in ('main', 'wild') and act in ('explore', 'throw', 'super', 'hyper', 'master', 'cherish', 'run'):
             if act == 'explore':
                 got = explore(st, t)
                 if not got:
@@ -4517,7 +4527,7 @@ def main(scr):
                     scr.timeout(600)  # 기록을 한 줄씩 — 체육관 배틀과 같게
                 elif st['wild']:  # 만남 화면으로 — 볼은 고르고 [던지기] 로 던진다
                     view, ball_pick, focus = 'wild', default_ball(st), 'throw_sel'
-            elif act in ('throw', 'super', 'hyper', 'master') and st['wild']:
+            elif act in ('throw', 'super', 'hyper', 'master', 'cherish') and st['wild']:
                 n, eggs0, ditto, dsh = shown(st['wild']), sum(st.get('egg_bag', {}).values()), st['wild'].get('disguise'), st['wild'].get('shiny')
                 real = st['wild'].get('form') or st['wild']['id']
                 r = throw(st, t, kind={'throw': 'ball'}.get(act, act))
@@ -4958,6 +4968,29 @@ def selftest():
     assert throw(lg, 0, never, 'master') == 'caught' and lg['master'] == 0 and 151 in lg['caught']
     lg['wild'] = {'id': 144, 'balls': 3}
     assert throw(lg, 0, never, 'master') is None  # 마스터볼이 없다
+    # 프레셔스볼(2026-12-15 사용자): 전설·환상 만남에만 3개 · 고정 확률 전설 10% · 환상 5% · 그 만남에서만 · 던진 볼 기록엔 안 센다
+    def meet(n, **kw):
+        s = {**new_state(), 'balls': 5, **kw}
+        assert explore(s, ENCOUNTER_EVERY, type('R', (), {'choices': lambda _, xs, weights: [n], 'random': lambda _: 0.99})()) == (n, 0)
+        return s
+    pc, mc, nc = meet(150, hyper=2, master=1), meet(151), meet(19)
+    assert pc['wild']['cherish'] == mc['wild']['cherish'] == 3 and 'cherish' not in nc['wild'] and 'cherish' not in new_state()
+    assert (catch_chance(pc, 'cherish'), catch_chance(mc, 'cherish')) == (0.10, 0.05) and catch_chance(pc, 'hyper') == 0.4
+    assert ball_choices(pc)[0] == ('cherish', 3, True) and default_ball(pc) == default_ball(pc, 'cherish') == 'cherish' and default_ball(mc) == 'cherish'
+    assert 'cherish' not in [k for k, *_ in ball_choices(nc)] and default_ball(nc) == 'ball'
+    assert throw(nc, 0, never, 'cherish') is None and nc['wild']['balls'] == 3 and nc['thrown'] == {}  # 일반 종엔 못 던진다
+    nc['wild']['cherish'] = 3
+    assert throw(nc, 0, never, 'cherish') is None and nc['wild']['cherish'] == 3
+    r_ = {x: type('R', (), {'random': lambda s, x=x: x})() for x in (0.1, 0.0999, 0.05, 0.0499)}  # 확률 경계 바로 위·아래
+    assert throw(pc, 0, r_[0.1], 'cherish') == 'missed' and pc['wild']['cherish'] == 2 and (pc['balls'], pc['hyper'], pc['master']) == (5, 2, 1)
+    assert throw(pc, 0, r_[0.0999], 'cherish') == 'caught' and pc['thrown'] == {} and 'cherish' not in pc and pc['box'][-1]['id'] == 150
+    assert throw(mc, 0, r_[0.05], 'cherish') == 'missed' and throw(mc, 0, r_[0.0499], 'cherish') == 'caught' and mc['thrown'] == {}
+    pf = meet(150, hyper=1, master=1)  # 도망은 프레셔스볼·하이퍼볼·마스터볼이 다 떨어진 뒤
+    assert [throw(pf, 0, never, 'cherish') for _ in range(3)] == ['missed'] * 3 and pf['wild']['cherish'] == 0 and pf['thrown'] == {}
+    assert throw(pf, 0, never, 'cherish') is None and default_ball(pf) == 'hyper' and throw(pf, 0, never, 'hyper') == 'missed' and pf['wild']
+    assert pf['thrown'] == {'hyper': 1} and default_ball(pf) is None and throw(pf, 0, never, 'master') == 'caught' and pf['thrown'] == {'hyper': 1, 'master': 1}
+    pf = meet(151)
+    assert [throw(pf, 0, never, 'cherish') for _ in range(3)] == ['missed', 'missed', 'fled'] and pf['wild'] is None and 'cherish' not in pf
     r95 = type('R', (), {'random': lambda s: 0.95})()  # 꼬렛 포획률 0.7: 몬스터볼은 빗나가고 슈퍼볼(1.05→1.0)은 잡힌다
     lg['wild'], lg['balls'], lg['super'] = {'id': 19, 'balls': 3}, 0, 1
     assert abs(catch_rate(19) - 0.7) < 1e-9 and throw(lg, 0, r95) == 'missed' and throw(lg, 0, r95, 'super') == 'caught'
@@ -5653,6 +5686,7 @@ def selftest():
     rc['wild'] = None  # 하던 야생이 끝나면 레이드 보스가 나온다
     raid_release(rc)
     lucky2 = type('R', (), {'random': lambda s: 0.0})()
+    assert 'cherish' not in rc['wild'] and throw(rc, 0, never2, 'cherish') == 'raidonly'  # 레이드엔 프레셔스볼이 없다(2026-12-15 사용자)
     assert rc['wild']['raid'] and throw(rc, 0, lucky2) == 'caught' and rc['raids'] == 1 and rc['box'][-1]['id'] == boss
     assert min(rc['box'][-1]['iv']) >= IV_FLOOR and 'raid1' in check_badges(rc)
     # 주가 바뀌어도: 지난주 보스를 놓쳐도 이번 주 레이드는 남고, 지난주에 이기고 못 만난 보스는 한 번 나온다
