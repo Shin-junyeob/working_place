@@ -483,7 +483,7 @@ def mon_name(m):
 NICK_MAX = 12  # 닉네임 최대 글자 수
 
 # 환생(2026-11-11 사용자 설계) — 도감 · 1~9세대 사천왕 · 배틀 타워 REBIRTH_TOWER 연승 …(rebirth_goals)을 모두 채우면 [환생]:
-# 고른 1마리(동행)만 데리고 처음부터. 남는 것은 탐색 기회 · 일한 보상(연속) · 누적 기록 · 회차 기록뿐(훈장·체육관·타워도 리셋).
+# 고른 1마리(동행)와 지난 동행들만 데리고 처음부터 — 동행은 환생마다 하나씩 쌓이고 박사·정리·합체 재료로도 안 빠진다(2026-12-15 사용자). 남는 것은 탐색 기회 · 일한 보상(연속) · 누적 기록 · 회차 기록뿐(훈장·체육관·타워도 리셋).
 # 혜택은 매 환생 모두: 동행(세대 제한 없이 출전, 환생 리본) · 이로치 ×2^환생수(기본 확률이 1/8 에 닿으면 멈춤) · 우두머리 ×2 ·
 # 출발 보급(마스터볼 1 · 하이퍼볼 5).
 # 2026-12-14 사용자 — 진화로만 얻는 종(새 회차마다 414번, 동료 경험치로 약 81일) 때문에 도감은 세대마다 · 특수 모습은 전체 REBIRTH_PCT %,
@@ -529,7 +529,7 @@ def rebirth_goals(st):
             (L('훈장', 'Medals'), min(sum(1 for b in st.get('badges', {}) if rebirth_medal(b)), REBIRTH_BADGES), REBIRTH_BADGES),
             (L('리본 종류', 'Ribbon kinds'), min(len({r for m in st['box'] if not m.get('companion') for r in m.get('ribbons', [])}), REBIRTH_RIBBONS), REBIRTH_RIBBONS),
             (L('레이드 포획', 'Raid catches'), min(st.get('raids', 0), REBIRTH_RAIDS), REBIRTH_RAIDS),
-            (L('개체값 만점', 'Perfect IVs'), min(sum(1 for m in st['box'] if m.get('iv') == [15] * 6), REBIRTH_PERFECT), REBIRTH_PERFECT)]
+            (L('개체값 만점', 'Perfect IVs'), min(sum(1 for m in st['box'] if m.get('iv') == [15] * 6 and not m.get('companion')), REBIRTH_PERFECT), REBIRTH_PERFECT)]
 
 
 def rebirth_gens(st):
@@ -550,12 +550,13 @@ def can_rebirth(st):
 
 
 def rebirth(st, i, t, today=None):
-    """가방 i 번째(동행)만 데리고 처음부터 — 성공하면 True. 누적·회차 기록에 이번 회차를 더하고, 혜택을 준다."""
+    """가방 i 번째(새 동행)와 지난 동행들만 데리고 처음부터 — 성공하면 True. 누적·회차 기록에 이번 회차를 더하고, 혜택을 준다."""
     if not can_rebirth(st) or not 0 <= i < len(st['box']):
         return False
     today = today or datetime.now().astimezone().strftime('%Y-%m-%d')
     m = dict(st['box'][i])
     m['companion'] = True
+    box = [m] + [dict(o) for j, o in enumerate(st['box']) if o.get('companion') and j != i]  # 지난 동행도 모두 — 환생마다 쌓인다(2026-12-15 사용자)
     r, life = run_stat(st, today), dict(st.get('life', {}))
     for k, v in (('caught', r['caught']), ('wins', r['wins']), ('explores', r['explores']),
                  ('shiny', len(st['shiny'])), ('legend', legends_caught(st))):
@@ -566,17 +567,19 @@ def rebirth(st, i, t, today=None):
     st.clear()
     st.update(new_state())
     st.update(keep)
-    st.update(life=life, runs=runs, rebirth=n, run={'start': today, 'caught': 0, 'wins': 0, 'explores': 0}, box=[m], team=[0])
+    st.update(life=life, runs=runs, rebirth=n, run={'start': today, 'caught': 0, 'wins': 0, 'explores': 0}, box=box,
+              team=list(range(min(len(box), _battle.TEAM_MAX))))
     for key, k in REBIRTH_SUPPLY:
         st[key] += k
-    if m['id'] in FORMS:  # 동행은 도감에 '잡음'으로(리전폼은 리전폼 목록에)
-        _mark(st, 'forms_seen', m['id'])
-        _mark(st, 'forms', m['id'])
-    elif m['id'] in DEX:
-        _mark(st, 'seen', m['id'])
-        _mark(st, 'caught', m['id'])
-        if m.get('shiny'):
-            _mark(st, 'shiny', m['id'])
+    for c in box:  # 동행은 도감에 '잡음'으로(리전폼은 리전폼 목록에)
+        if c['id'] in FORMS:
+            _mark(st, 'forms_seen', c['id'])
+            _mark(st, 'forms', c['id'])
+        elif c['id'] in DEX:
+            _mark(st, 'seen', c['id'])
+            _mark(st, 'caught', c['id'])
+            if c.get('shiny'):
+                _mark(st, 'shiny', c['id'])
     set_partner(st, t, 0)
     give_ribbon(st, [0], 'rebirth')
     tell(st, 'rebirth', f'{n}|{mon_name(m)}')
@@ -2341,7 +2344,8 @@ def slot_rows(st, k, query='', sort=1):
     """팀 k 번째 자리 고르기 목록 — 후보들, 그 자리가 차 있고 찾는 중이 아니면 맨 끝에 None(비우기).
     비우기를 맨 위에 두었더니 이름을 치고 바로 Enter 하면 넣는 대신 빠졌다(2026-11-05)."""
     filled = k >= 0 and k < len([j for j in st.get('team', []) if j < len(st['box'])])  # k == -1 은 동료 고르기
-    return pick_list(st, query, sort) + ([None] if filled and not query else [])
+    rows = [i for i in pick_list(st, query, sort) if k != -2 or not st['box'][i].get('companion')]  # 환생 고르기엔 새 동행만 — 지난 동행은 저절로 간다
+    return rows + ([None] if filled and not query else [])
 
 
 def set_slot(st, k, i):
@@ -2590,7 +2594,7 @@ def fuse_options(st, i):
     for f, (base, part, _, _) in FUSIONS.items():
         if m['id'] != base:
             continue
-        cands = [j for j, o in enumerate(st['box']) if o['id'] == part and j not in (i, st['partner'])]
+        cands = [j for j, o in enumerate(st['box']) if o['id'] == part and j not in (i, st['partner']) and not o.get('companion')]
         if cands:
             out.append((f, min(cands, key=lambda j: (j in st.get('team', []), sum(iv_of(st['box'][j])), st['box'][j].get('bxp', 0)))))
     have = {o['id'] for o in st['box']}
@@ -2603,11 +2607,11 @@ def made(m):
 
 
 def send_away(st, idxs):
-    """가방의 idxs 번째들을 박사에게 — 동료·팀·이로치·우두머리는 빼고. 하나마다 dupe_balls 만큼 몬스터볼.
+    """가방의 idxs 번째들을 박사에게 — 동료·팀·동행·이로치·우두머리는 빼고. 하나마다 dupe_balls 만큼 몬스터볼.
     가방 번호가 당겨지니 동료·팀 번호도 맞춰 옮긴다. (보낸 마릿수, 받은 볼)."""
     keep = {st['partner']} | set(st.get('team', []))
     gone = {i for i in idxs if 0 <= i < len(st['box']) and i not in keep and not st['box'][i].get('shiny')
-            and not st['box'][i].get('alpha') and not made(st['box'][i])}
+            and not st['box'][i].get('alpha') and not st['box'][i].get('companion') and not made(st['box'][i])}
     if not gone:
         return 0, 0
     k = sum(dupe_balls(st['box'][i]['id']) for i in gone)
@@ -2627,7 +2631,7 @@ def tidy_targets(st):
     남긴다(동료·팀은 send_away 가 지킨다)."""
     groups = {}
     for i, m in enumerate(st['box']):
-        if not m.get('shiny') and not m.get('alpha') and not made(m):
+        if not m.get('shiny') and not m.get('alpha') and not m.get('companion') and not made(m):
             groups.setdefault(m['id'], []).append(i)
     out = []
     for ids in groups.values():
@@ -3419,15 +3423,19 @@ def main(scr):
             x = 1
             if can_rebirth(st):
                 head = L('환생 열림', 'Rebirth open') if st.get('rebirth_pass') and not all(a >= b for _, a, b in rebirth_goals(st)) else L('모두 채웠다', 'All done')
-                put(scr, h - 3, 1, fit(head + L(' — 1마리와 함께 처음부터 다시 시작할 수 있다.', ' — start over with one Pokémon.'), w - 2), curses.color_pair(0) | curses.A_BOLD)
+                more = any(o.get('companion') for o in st['box'])  # 지난 동행은 저절로 함께 — 고르는 것은 1마리 더
+                put(scr, h - 3, 1, fit(head + (L(' — 1마리를 더 데리고 처음부터 다시 시작할 수 있다.', ' — start over with one more Pokémon.') if more else
+                                              L(' — 1마리와 함께 처음부터 다시 시작할 수 있다.', ' — start over with one Pokémon.')), w - 2), curses.color_pair(0) | curses.A_BOLD)
                 x = button(h - 1, 1, L('환생', 'rebirth'), 'reborn_start')
             button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'reborn':  # 환생 확인 — 데려갈 1마리를 고른 뒤
             m = st['box'][reborn_i]
+            comps = sum(1 for j, o in enumerate(st['box']) if o.get('companion') and j != reborn_i)
             put(scr, 2, 1, L('정말 환생할까?', 'Really start over?'), curses.A_BOLD)
-            put(scr, 4, 1, fit(L('데려가는 포켓몬  ', 'Bringing  ') + ('✨' if m.get('shiny') else '') + mon_name(m) + (f'({name(m["id"])})' if m.get('nick') else '') + f' Lv{box_level(m)}', w - 2), gold)
-            y = para(scr, 6, L(f'처음으로 돌아가는 것 — 도감·연구 · 가방({mon_name(m)} 빼고 {len(st["box"]) - 1}마리) · 볼·도구·알 · 빛나는 부적 · 체육관 배지·사천왕·레이드 · 배틀 타워 기록(0층부터) · 훈장 · 장식',
-                                 f'Reset — Pokédex and research · the bag (all {len(st["box"]) - 1} but {mon_name(m)}) · balls, items, eggs · Shiny Charms · gym badges, leagues, raids · Battle Tower (from 0) · medals · showcase'), w)
+            put(scr, 4, 1, fit(L('데려가는 포켓몬  ', 'Bringing  ') + ('✨' if m.get('shiny') else '') + mon_name(m) + (f'({name(m["id"])})' if m.get('nick') else '') + f' Lv{box_level(m)}'
+                               + (L(f' · 지난 동행 {comps}마리', f' · {comps} past companions') if comps else ''), w - 2), gold)
+            y = para(scr, 6, L(f'처음으로 돌아가는 것 — 도감·연구 · 가방(데려가는 {comps + 1}마리 빼고 {len(st["box"]) - comps - 1}마리) · 볼·도구·알 · 빛나는 부적 · 체육관 배지·사천왕·레이드 · 배틀 타워 기록(0층부터) · 훈장 · 장식',
+                                 f'Reset — Pokédex and research · the bag (all {len(st["box"]) - comps - 1} but the {comps + 1} coming along) · balls, items, eggs · Shiny Charms · gym badges, leagues, raids · Battle Tower (from 0) · medals · showcase'), w)
             y = para(scr, y + 1, L(f'남는 것 — 탐색 기회 {tickets(st, t)} · 일한 보상 연속 {streak(st, datetime.now().astimezone().strftime("%Y-%m-%d"))}일 · 누적 기록',
                                    f'Kept — {tickets(st, t)} explores · work streak · all-time records'), w)
             nb = st.get('rebirth', 0) + 1
@@ -5850,6 +5858,18 @@ def selftest():
     assert shiny_rate(rb2, 25) == SHINY_RATE * 2 and shiny_rate({**rb2, 'rebirth': 9}, 25) == SHINY_RATE * 2 ** REBIRTH_SHINY_CAP
     rb2['box'].append({'id': 152, 'xp': 0}); rb2['team'] = [0, 1]
     assert [i for i, _, _ in team_of(rb2, 2)] == [0, 1] and [i for i, _, _ in team_of(rb2, 1)] == [0]  # 동행(피카츄)은 2세대에도
+    # 동행은 환생마다 쌓인다(2026-12-15 사용자) — 고르기 목록엔 새 동행 후보만, 지난 동행은 박사·정리·합체 재료로도 안 빠진다
+    rb2['box'] += [{'id': 643, 'xp': 0}, {'id': 643, 'xp': 0, 'iv': [15] * 6}]  # 레시라무 — 큐레무 합체 재료
+    assert 0 not in slot_rows(rb2, -2) and 0 in slot_rows(rb2, -1) and rebirth_goals(rb2)[-1][1] == 1  # 동행의 개체값 만점은 안 센다
+    rb2['rebirth_pass'] = True
+    assert rebirth(rb2, 2, 600, today='2026-12-30') and rb2['rebirth'] == 2
+    assert [m['id'] for m in rb2['box']] == [643, 25] and all(m['companion'] for m in rb2['box']) and rb2['box'][1]['nick'] == '번개'
+    assert rb2['partner'] == 0 and rb2['team'] == [0, 1] and sorted(rb2['caught']) == [25, 643] and 'rebirth' in rb2['box'][0]['ribbons']
+    rb2['box'][1]['iv'], rb2['team'] = [0] * 6, [0]  # 팀에서 뺀 동행 피카츄보다 나은 피카츄가 와도
+    rb2['box'] += [{'id': 25, 'xp': 0, 'iv': [15] * 6, 'bxp': 99}, {'id': 646, 'xp': 0}]
+    assert send_away(rb2, {1}) == (0, 0) and 1 not in tidy_targets(rb2) and len(rb2['box']) == 4
+    rb2['partner'] = 2
+    assert fuse_options(rb2, 3) == []  # 레시라무는 동행뿐 — 합체 재료로 쓰지 않는다
     U, D = curses.KEY_UP, curses.KEY_DOWN  # 목록 커서: ↑↓ 는 끝에서 반대쪽으로, 휠(3칸)·PgDn 은 끝에서 멈춤
     assert (list_step(0, 5, U), list_step(4, 5, D), list_step(2, 5, D)) == (4, 0, 3)
     assert (list_step(3, 5, D, 3), list_step(1, 5, U, 3), list_step(0, 5, curses.KEY_NPAGE, 1, 10)) == (4, 0, 4)
