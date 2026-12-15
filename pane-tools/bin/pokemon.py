@@ -976,6 +976,12 @@ def hearts(m):
     return '♥' * friend_lv(m) + '♡' * (len(FRIEND_LV) - friend_lv(m))
 
 
+def with_hearts(text, m, room):
+    """동료 고르기 줄 끝에 친밀도 하트 — 다 들어갈 때만, 아니면 줄 그대로(이름을 자르지 않게, 2026-12-15)."""
+    t = text + ' ' + hearts(m)
+    return t if memo_w(t) <= room else text
+
+
 def friend_text(m):
     """메인 동료 둘째 줄 — '친밀도 ♥♡♡♡♡ 12/25'(다음 단계까지), 5단계면 '단짝'."""
     f, lv = m.get('friend', 0), friend_lv(m)
@@ -3508,6 +3514,8 @@ def main(scr):
                     mm = st['box'][i]
                     mark = (f'⚔{team.index(i) + 1} ' if i in team else '   ') + ('✨' if mm.get('shiny') else '') + ('◆' if mm.get('alpha') else '')
                     text, attr = mark + bag_text(mm, w - 11), gold if mm.get('shiny') else 0
+                    if pslot == -1:
+                        text = with_hearts(text, mm, w - 2)
                 btns.append((2 + k, 1, w - 1, ('pickrow', top + k)))
                 put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, attr | (curses.A_REVERSE if top + k == sel else 0))
             if not rows:
@@ -4732,6 +4740,7 @@ def selftest():
     assert befriend(fr, FRIEND_HATCH) and fr['box'][1]['friend'] == 2 and fr['box'][0]['friend'] == 105 and befriend({**new_state()}, 3) == 0
     assert memo_w(hearts({})) == len(FRIEND_LV)  # 하트는 cw 1칸씩 — 이름 줄 폭 계산과 같게
     # 동료 둘째 줄은 친밀도(다음 단계까지), 물약 병은 [가방] 버튼에 비율로(2026-12-14 사용자)
+    assert with_hearts('가' * 26, {'friend': 12}, 60) == '가' * 26 + ' ♥♡♡♡♡' and with_hearts('가' * 28, {'friend': 12}, 60) == '가' * 28
     assert friend_text({'friend': 12}).endswith('♥♡♡♡♡ 12/25') and friend_text({'friend': 100}).endswith(L('단짝', 'best friends'))
     pb = {**new_state(), 'potion': POTION_MAX // 4, 'potion_base': 0}
     assert bag_label(pb, 0).endswith('🧪25%') and bag_label({**pb, 'potion': POTION_MAX}, 0).endswith(L('🧪가득', '🧪full'))
