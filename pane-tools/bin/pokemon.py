@@ -4740,6 +4740,7 @@ def selftest():
     tw_['team'] = [0, 1, 2, 3]
     gdt = {'stats': Stats({6: [250] * 6}, [5] * 6), 'types': Stats({6: [10]}, [1]), 'eff': {}, 'tnames': {}}
     used0 = tw_['used']
+    tw_['daily'] = {**daily(tw_), 'done': True}  # 오늘 일일 과제가 '체육관 이기기'면 슈퍼볼을 받아 날짜에 따라 실패했다(2026-12-15)
     for k in range(7):
         won, _, _ = fight(tw_, 40 * ENCOUNTER_EVERY, gdt, 0, 'T', random.Random(k))
         assert won
