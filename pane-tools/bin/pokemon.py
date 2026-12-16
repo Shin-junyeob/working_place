@@ -170,6 +170,7 @@ WEEKLY_PRIZE = [('candy', 1), ('extra', 5)]  # 이상한사탕 1개(아무 포�
 EGG_SHINY = 1 / 64
 EGG_TIER_W = {'wild': (15, 60, 12, 10, 3), 7: (30, 50, 15, 5, 0), 21: (10, 35, 30, 20, 5), 49: (0, 15, 25, 35, 25)}  # 알 종류(EGG_KM 2·5·7·10·12km) 가중치 — 야생·지방 정복 / 타워 n연승(2026-12-07 사용자)
 EGG_KM_SHINY = {12: 2}  # 12km 알은 이로치 확률 ×2
+MYSTERY_KM, MYSTERY_STEPS = 12, 50  # 12km 알은 종을 고르지 않는다 — 부화할 때 모든 세대 전설·환상 중 무작위(2026-12-16 사용자)
 DONE_SHOW, NEWS_SHOW, STALE = 120, 300, 12 * 3600  # 완료 반응 · 보상 소식 보이는 시간 · 이보다 오래된 needs 는 무시(초)
 
 DEX, GENS, GEN_SIZE, CHILDREN = {}, 0, {}, {}  # load_dex() 가 채운다
@@ -1347,7 +1348,9 @@ def speech(st, t, now=None, folder=feed.JOBS, awake=None):
 
 
 def egg_steps(n):
-    """그 종의 부화 걸음(hatch_counter) — 데이터에 없으면 20."""
+    """그 종의 부화 걸음(hatch_counter) — 데이터에 없으면 20, 종을 안 고른 12km 알(None)은 MYSTERY_STEPS."""
+    if n is None:
+        return MYSTERY_STEPS
     return DEX[n][8] if len(DEX[n]) > 8 else 20
 
 
@@ -1363,6 +1366,8 @@ def give_egg(st, kind='wild', rng=random):
 def egg_choices(st, km, query=''):
     """km 알로 품을 수 있는 종 — 도감에서 본 종 중 1단계·전설/환상 아님·열린 세대이고 그 종의 알 종류가 km 인 것만
     (낮은 종류는 못 고른다, 2026-12-07 사용자). 안 잡은 종 먼저, 번호순. query 는 이름 또는 번호(F 찾기)."""
+    if km == MYSTERY_KM:  # 고르지 않는다 — 품으면 부화할 때 전설·환상이 정해진다
+        return [None]
     top, got, q = opened_gen(st), set(st['caught']), query.lower()
     return sorted((n for n in set(st['seen']) if n in DEX and gen(n) <= top and not DEX[n][3] and not DEX[n][5]
                    and km_of(egg_steps(n)) == km and (q in name(n).lower() or q in str(n))), key=lambda n: (n in got, n))
@@ -1387,7 +1392,8 @@ def hatch(st, t, rng=random):
     g0 = opened_gen(st) if ready else GENS
     for e in ready:
         st['eggs'].remove(e)
-        n, km = e['id'], egg_km(e)
+        km = egg_km(e)
+        n = e['id'] or rng.choice([d for d in DEX if DEX[d][5]])  # 12km 알 — 모든 세대 전설·환상 중 무작위
         shiny = rng.random() < shiny_rate(st, n, EGG_SHINY) * EGG_KM_SHINY.get(km, 1)
         st['box'].append({'id': n, 'iv': roll_iv(rng, IV_FLOOR), **({'shiny': True} if shiny else {})})
         research_bump(st, n, 'c')
@@ -1433,7 +1439,7 @@ def egg_lines(st, t):
     out = []
     for e in sorted(st.get('eggs', []), key=lambda e: e['need'] - (t - e['base'])):
         left = max(0, e['need'] - (t - e['base']))
-        who = f' · {name(e["id"])}' if 'km' in e else ''  # 직접 고른 알만 이름을 — 옛 알은 부화할 때까지 모른다
+        who = f' · {name(e["id"])}' if 'km' in e and e['id'] else ''  # 직접 고른 알만 이름을 — 옛 알은 부화할 때까지 모른다
         out.append((L(f'{egg_km(e)}km 알{who} · 부화까지 {fmt_tok(left)}', f'{egg_km(e)} km egg{who} · hatches in {fmt_tok(left)}'),
                     min(1.0, (t - e['base']) / e['need']), egg_km(e)))
     return out
@@ -3337,7 +3343,8 @@ def main(scr):
             sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
             for k, n in enumerate(rows[top:top + body]):
-                text = f'  #{n:<4} {name(n)}' + (L('  · 잡음', '  · caught') if n in st['caught'] else '')
+                text = L('  전설·환상 중 무작위 — 부화해야 안다', '  A random legendary or mythical — hatch to see') if n is None else \
+                    f'  #{n:<4} {name(n)}' + (L('  · 잡음', '  · caught') if n in st['caught'] else '')
                 btns.append((2 + k, 1, w - 1, ('userow', top + k)))
                 put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, curses.A_REVERSE if top + k == sel else 0)
             note = (L(f'부화 칸이 다 찼다 ({EGG_MAX}/{EGG_MAX})', f'All {EGG_MAX} incubators are busy') if len(st.get('eggs', [])) >= EGG_MAX else
@@ -4334,7 +4341,7 @@ def main(scr):
             if 0 <= act[1] < len(rows):
                 bag_sel = act[1]  # 돌아오면 이 아이템에(2026-11-10 사용자 — 전엔 맨 위로 갔다)
                 view, ukey, sel, top, msg, confirm, query, searching, ug = 'use', rows[act[1]][0], 0, 0, '', None, '', False, 0
-                if egg_last.get(ukey) in (er := egg_choices(st, int(ukey[4:])) if ukey.startswith('egg:') else []):
+                if ukey in egg_last and egg_last[ukey] in (er := egg_choices(st, int(ukey[4:]))):
                     sel = er.index(egg_last[ukey])
                 focus = 'use_sel'  # 가방의 [돌아가기] 강조가 넘어와 Enter 가 나갈 것처럼 보였다(2026-11-06 사용자) — Enter 는 늘 쓰기
             act = None
@@ -4344,10 +4351,12 @@ def main(scr):
                 n = rows[act[1]]
                 if confirm != ('use', ukey, n) and len(st.get('eggs', [])) < EGG_MAX:  # 되돌릴 수 없으니 한 번 더
                     confirm = ('use', ukey, n)
-                    msg = L(f'{km}km 알로 {name(n)}(을)를 품을까 — 한 번 더 누르면 품는다', f'Incubate {name(n)} from a {km} km egg? Press again')
+                    msg = L(f'{km}km 알을 품을까 — 한 번 더 누르면 품는다', f'Incubate the {km} km egg? Press again') if n is None else \
+                        L(f'{km}km 알로 {name(n)}(을)를 품을까 — 한 번 더 누르면 품는다', f'Incubate {name(n)} from a {km} km egg? Press again')
                 else:
                     confirm, why = None, incubate(st, km, n, t)
-                    msg = why or L(f'{name(n)}의 알을 품기 시작했다!', f'Started incubating {name(n)}!')
+                    msg = why or (L(f'{km}km 알을 품기 시작했다!', f'Started incubating the {km} km egg!') if n is None else
+                                  L(f'{name(n)}의 알을 품기 시작했다!', f'Started incubating {name(n)}!'))
                     if not why:
                         save(st)
                         egg_last[ukey] = n
@@ -5222,6 +5231,9 @@ def selftest():
     eg['eggs'], balls0 = eg['eggs'][:1], (eg['balls'], eg['super'], eg['hyper'], eg['master'])
     assert hatch(eg, 1000 + need, type('R', (), {'random': lambda s: 0.0})()) == [(152, True)]  # 고른 종 그대로 · 이로치 · 개체값 바닥값
     assert eg['box'][-1] == {'id': 152, 'iv': [IV_FLOOR] * 6, 'shiny': True}
+    m12 = {**new_state(), 'seen': [1], 'egg_bag': {'12': 1}}  # 12km — 고르지 않고 품어, 부화하면 전설·환상(이미 품은 종 있는 알은 그대로)
+    assert egg_choices(m12, 12) == [None] and incubate(m12, 12, None, 0) is None and m12['eggs'][0]['need'] == MYSTERY_STEPS * EGG_STEP
+    assert DEX[hatch(m12, MYSTERY_STEPS * EGG_STEP)[0][0]][5] and m12['box'][-1]['id'] in m12['caught'] and egg_lines(m12, 0) == []
     hb = {**new_state(), 'box': [{'id': 1}], 'partner': 0, 'eggs': [{'id': 152, 'base': 0, 'need': 1, 'km': 5}]}  # 부화 → 동료 +2, 새로 난 것은 0
     assert hatch(hb, 5) and hb['box'][0]['friend'] == FRIEND_HATCH and 'friend' not in hb['box'][1]
     hn = {**new_state(), 'eggs': [{'id': 152, 'base': 0, 'need': 1, 'km': 5}]}  # 동료가 없으면 — 태어나 동료가 되지만 점수는 없다
