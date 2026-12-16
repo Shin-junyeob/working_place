@@ -3069,6 +3069,7 @@ def main(scr):
     gsel, rec, battle_now, wr_cache, confirm = None, None, None, {}, None
     rkind, gkeep = 'M', (0, 0)  # 레이드 목록 화면의 레이드 · 들어오기 전 체육관 화면 자리(왼쪽 줄, 오른쪽 칸)
     chg = None  # 변신 화면이 다루는 가방 번호
+    egg_last = {}  # 알 종류(egg:km)마다 마지막으로 품은 종 — 다시 열면 그 줄에서(같은 종 여러 개, 2026-12-16 사용자)
     ukey, chg_from, chg_only, ug = None, 'bag', [], 0  # ug: 물약·사탕 대상 목록의 세대 쪽(0 전체)  # 가방에서 고른 아이템 · 바꾸기 화면에서 돌아갈 곳
     ball_pick = None  # 만남 화면에서 고른 볼(던지기 전까지는 고르기만)
     bag_sel, use_sel, cap_n = 0, 0, 1  # 가방·사용 화면에서 들어가기 전에 고르던 줄(돌아오면 그 줄로) · 은색 병뚜껑 쓸 개수
@@ -4333,6 +4334,8 @@ def main(scr):
             if 0 <= act[1] < len(rows):
                 bag_sel = act[1]  # 돌아오면 이 아이템에(2026-11-10 사용자 — 전엔 맨 위로 갔다)
                 view, ukey, sel, top, msg, confirm, query, searching, ug = 'use', rows[act[1]][0], 0, 0, '', None, '', False, 0
+                if egg_last.get(ukey) in (er := egg_choices(st, int(ukey[4:])) if ukey.startswith('egg:') else []):
+                    sel = er.index(egg_last[ukey])
                 focus = 'use_sel'  # 가방의 [돌아가기] 강조가 넘어와 Enter 가 나갈 것처럼 보였다(2026-11-06 사용자) — Enter 는 늘 쓰기
             act = None
         if isinstance(act, tuple) and act[0] == 'userow' and view == 'use' and ukey.startswith('egg:'):
@@ -4347,6 +4350,7 @@ def main(scr):
                     msg = why or L(f'{name(n)}의 알을 품기 시작했다!', f'Started incubating {name(n)}!')
                     if not why:
                         save(st)
+                        egg_last[ukey] = n
                         view, top, rec = 'bag', 0, None
                         sel = max(0, min(bag_sel, len(bag_items(st)) - 1))  # 가방에서 고르던 줄로
             act = None
