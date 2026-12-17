@@ -190,7 +190,9 @@ MARKS = {'completed': '✔', 'in_progress': '●', 'pending': '○'}
 
 def rail(ts):
     """작업 목록(번호 순) → 레일 줄 [(선, 작업 또는 None)]. 하위 작업(1-1)은 git 갈래처럼 부모 아래에서 갈라져(├─┐)
-    한 칸 들여 가고, 뒤에 이어지는 작업이 있으면 다시 합친다(├─┘). 부모가 없는 번호는 맨 위 단계로 둔다."""
+    한 칸 들여 가고, 뒤에 이어지는 작업이 있으면 다시 합친다(├─┘). 부모가 없는 번호는 맨 위 단계로 둔다.
+    보이는 번호는 t['num'] — 하위까지 다 끝난 작업은 번호 없이, 남은 것만 자리 순서대로 1·2 · 1-1 · 1-1-1 로 다시 매긴다
+    (1 이 끝나면 2 가 1 로 당겨진다 — 2026-12-17 사용자). 부모·자식을 찾는 원래 번호 t['id'] 는 그대로."""
     nodes, top = {}, []
     for t in ts:  # 번호 순이라 부모가 먼저 온다
         node = nodes[t['id']] = (t, [])
@@ -198,13 +200,22 @@ def rail(ts):
         (parent[1] if parent else top).append(node)
     rows = []
 
-    def walk(level, prefix, after):
+    def finished(node):
+        return node[0]['state'] == 'completed' and all(finished(k) for k in node[1])
+
+    def walk(level, prefix, after, label=''):
+        k = 0
         for i, (t, kids) in enumerate(level):
             more = i < len(level) - 1 or after  # 이 작업(과 그 하위) 뒤로 이어지는 줄이 있나
+            if finished((t, kids)):
+                t['num'] = ''
+            else:
+                k += 1
+                t['num'] = f'{label}-{k}' if label else str(k)
             rows.append((prefix + MARKS[t['state']], t))
             if kids:
                 rows.append((prefix + ('├─┐' if more else '└─┐'), None))
-                walk(kids, prefix + ('│ ' if more else '  '), more)
+                walk(kids, prefix + ('│ ' if more else '  '), more, t['num'])
                 if more:
                     rows.append((prefix + '├─┘', None))
     walk(top, '', False)
@@ -437,7 +448,7 @@ def draw(scr, board, cur, following):
         if t:
             stamp = task_when(t)
             room = w - x - 2 - (width(stamp) + 1 if stamp else 0)
-            put(scr, y, x + 1, clip(f'{t["id"]} {t["text"]}'.strip(), room),
+            put(scr, y, x + 1, clip(f'{t.get("num", t["id"])} {t["text"]}'.strip(), room),
                 curses.A_BOLD if t['state'] == 'in_progress' else curses.A_DIM if t['state'] == 'pending' else 0)
             if stamp:
                 put(scr, y, w - 1 - width(stamp), stamp, curses.A_DIM)
@@ -556,6 +567,8 @@ def selftest():
     assert fit_rail(long, 10) == long and [ln for ln, _ in f] == ['✔', '●', '├─┐', '│ ○', '├─┘', '○'] and f[0][1]['text'] == L('완료 3개', '3 done')
     assert [ln for ln, _ in fit_rail(long, 4)] == ['✔', '●', '├─┐', '…']
     assert [ln for ln, _ in fit_rail(rail([T(1, 'in_progress'), T('1-1', 'completed'), T(2, 'pending')]), 2)] == ['●', '…']  # 1 이 안 끝났으면 접지 않는다
+    nr = rail([T(1, 'completed'), T('1-1', 'completed'), T(2, 'in_progress'), T('2-1', 'completed'), T('2-2', 'pending'), T('2-2-1', 'pending'), T(3, 'pending')])
+    assert [t['num'] for _, t in nr if t] == ['', '', '1', '', '1-1', '1-1-1', '2']  # 끝난 건 번호 없이, 남은 것만 당겨 매긴다(2026-12-17 사용자)
     mid = fit_rail(rail([T(1, 'completed'), T(2, 'pending'), T(3, 'completed'), T('3-1', 'completed'), T(4, 'in_progress')]), 4)  # 가운데 남은 옛 작업(2)에 막히지 않고 끝난 것은 다 접는다(2026-12-17 사용자)
     assert [ln for ln, _ in mid] == ['✔', '○', '●'] and mid[0][1]['text'] == L('완료 3개', '3 done')
     far = fit_rail(rail([T(1, 'pending'), T(2, 'pending'), T(3, 'pending'), T(4, 'pending'), T(5, 'in_progress'), T('5-1', 'pending')]), 4)  # 진행 중이 칸 밖이면 앞을 접어 보인다
