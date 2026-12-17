@@ -3075,7 +3075,7 @@ def main(scr):
     gsel, rec, battle_now, wr_cache, confirm = None, None, None, {}, None
     rkind, gkeep = 'M', (0, 0)  # 레이드 목록 화면의 레이드 · 들어오기 전 체육관 화면 자리(왼쪽 줄, 오른쪽 칸)
     chg = None  # 변신 화면이 다루는 가방 번호
-    egg_last = {}  # 알 종류(egg:km)마다 마지막으로 품은 종 — 다시 열면 그 줄에서(같은 종 여러 개, 2026-12-16 사용자)
+    use_last = {}  # 다시 열면 그 줄에서 — 알 종류(egg:km)마다 마지막으로 품은 종(같은 종 여러 개, 2026-12-16 사용자) · 'cap' 은 병뚜껑(은·금 함께)을 마지막에 쓴 (가방 번호, 종)(2026-12-17 사용자)
     ukey, chg_from, chg_only, ug = None, 'bag', [], 0  # ug: 물약·사탕 대상 목록의 세대 쪽(0 전체)  # 가방에서 고른 아이템 · 바꾸기 화면에서 돌아갈 곳
     ball_pick = None  # 만남 화면에서 고른 볼(던지기 전까지는 고르기만)
     bag_sel, use_sel, cap_n = 0, 0, 1  # 가방·사용 화면에서 들어가기 전에 고르던 줄(돌아오면 그 줄로) · 은색 병뚜껑 쓸 개수
@@ -4341,8 +4341,11 @@ def main(scr):
             if 0 <= act[1] < len(rows):
                 bag_sel = act[1]  # 돌아오면 이 아이템에(2026-11-10 사용자 — 전엔 맨 위로 갔다)
                 view, ukey, sel, top, msg, confirm, query, searching, ug = 'use', rows[act[1]][0], 0, 0, '', None, '', False, 0
-                if ukey in egg_last and egg_last[ukey] in (er := egg_choices(st, int(ukey[4:]))):
-                    sel = er.index(egg_last[ukey])
+                last = use_last.get('cap' if ukey == 'gcap' else ukey)
+                if ukey.startswith('egg:') and ukey in use_last and last in (er := egg_choices(st, int(ukey[4:]))):
+                    sel = er.index(last)
+                elif ukey in ('cap', 'gcap') and last and last[0] < len(st['box']) and st['box'][last[0]]['id'] == last[1]:  # 놓아주기·진화로 어긋났으면 맨 위
+                    sel = next((r for r, row in enumerate(item_targets(st, ukey)) if row[0] == last[0]), 0)
                 focus = 'use_sel'  # 가방의 [돌아가기] 강조가 넘어와 Enter 가 나갈 것처럼 보였다(2026-11-06 사용자) — Enter 는 늘 쓰기
             act = None
         if isinstance(act, tuple) and act[0] == 'userow' and view == 'use' and ukey.startswith('egg:'):
@@ -4359,7 +4362,7 @@ def main(scr):
                                   L(f'{name(n)}의 알을 품기 시작했다!', f'Started incubating {name(n)}!'))
                     if not why:
                         save(st)
-                        egg_last[ukey] = n
+                        use_last[ukey] = n
                         view, top, rec = 'bag', 0, None
                         sel = max(0, min(bag_sel, len(bag_items(st)) - 1))  # 가방에서 고르던 줄로
             act = None
@@ -4375,6 +4378,8 @@ def main(scr):
                     msg = L(f'물약이 {short} 모자라다', f'{short} more potion needed')
                 elif ukey == 'cap' or ukey != 'candy' and len(ks) > 1:  # 고를 게 더 있다(병뚜껑 능력치·개수, 합체 상대 둘) — 바꾸기 화면에서
                     use_sel = act[1]
+                    if ukey in ('cap', 'gcap'):
+                        use_last['cap'] = (i, st['box'][i]['id'])
                     view, chg, chg_from, chg_only, sel, top, msg, confirm, cap_n = 'change', i, 'use', ks, 0, 0, '', None, 1
                 elif confirm != ('use', ukey, i):  # 되돌릴 수 없으니 한 번 더
                     confirm = ('use', ukey, i)
