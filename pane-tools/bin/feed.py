@@ -212,10 +212,29 @@ def rail(ts):
 
 
 def fit_rail(rows, budget):
-    """레일이 칸보다 길면 앞에서부터 하위까지 다 끝난 맨 위 단계 작업들을 '완료 N개' 한 줄로 접고,
-    그래도 길면 뒤를 '… N줄 더' 로 자른다."""
+    """레일이 칸보다 길면 하위까지 다 끝난 맨 위 단계 작업들을 — 자리와 상관없이 — '완료 N개' 한 줄로 접고 남은 것으로 다시 그린다
+    (앞에서부터만 접으면 중간에 남은 옛 작업 하나에 막혀 지난 목록이 다 펼쳐지고 지금 작업이 잘렸다 — 2026-12-17 사용자).
+    그래도 길면 진행 중(●)이 칸 밖일 때 그 앞을 '… N줄 위' 로 접고, 뒤를 '… N줄 더' 로 자른다."""
     if len(rows) <= budget:
         return rows
+    starts = [i for i, (ln, t) in enumerate(rows) if t and len(ln) == 1] + [len(rows)]  # 맨 위 단계 작업 줄
+    groups = [[t for _, t in rows[a:b] if t] for a, b in zip(starts, starts[1:])]
+    done = [t for g in groups if all(t['state'] == 'completed' for t in g) for t in g]
+    head = []
+    if len(done) > 1:
+        head = [('✔', {'id': '', 'text': L(f'완료 {len(done)}개', f'{len(done)} done'), 'state': 'completed',
+                       'at': max(t['at'] for t in done), 'due': ''})]
+        rows = rail([t for g in groups if any(t['state'] != 'completed' for t in g) for t in g])
+    now = next((i for i, (_, t) in enumerate(rows) if t and t['state'] == 'in_progress'), 0)
+    if len(head) + now >= budget - 1:  # 진행 중이 칸 밖 — 그 작업의 맨 위 단계 줄부터 보인다
+        s = max(i for i, (ln, t) in enumerate(rows[:now + 1]) if t and len(ln) == 1)
+        head += [('…', {'id': '', 'text': L(f'{s}줄 위', f'{s} above'), 'state': 'pending', 'at': 0, 'due': ''})] if s else []
+        rows = rows[s:]
+    rows = head + rows
+    if len(rows) > budget:
+        rows = rows[:max(0, budget - 1)] + [('…', {'id': '', 'text': L(f'{len(rows) - budget + 1}줄 더', f'{len(rows) - budget + 1} more'),
+                                                   'state': 'pending', 'at': 0, 'due': ''})]
+    return rows
     starts = [i for i, (ln, t) in enumerate(rows) if t and len(ln) == 1] + [len(rows)]  # 맨 위 단계 작업 줄
     cut = 0
     for a, b in zip(starts, starts[1:]):
@@ -537,6 +556,10 @@ def selftest():
     assert fit_rail(long, 10) == long and [ln for ln, _ in f] == ['✔', '●', '├─┐', '│ ○', '├─┘', '○'] and f[0][1]['text'] == L('완료 3개', '3 done')
     assert [ln for ln, _ in fit_rail(long, 4)] == ['✔', '●', '├─┐', '…']
     assert [ln for ln, _ in fit_rail(rail([T(1, 'in_progress'), T('1-1', 'completed'), T(2, 'pending')]), 2)] == ['●', '…']  # 1 이 안 끝났으면 접지 않는다
+    mid = fit_rail(rail([T(1, 'completed'), T(2, 'pending'), T(3, 'completed'), T('3-1', 'completed'), T(4, 'in_progress')]), 4)  # 가운데 남은 옛 작업(2)에 막히지 않고 끝난 것은 다 접는다(2026-12-17 사용자)
+    assert [ln for ln, _ in mid] == ['✔', '○', '●'] and mid[0][1]['text'] == L('완료 3개', '3 done')
+    far = fit_rail(rail([T(1, 'pending'), T(2, 'pending'), T(3, 'pending'), T(4, 'pending'), T(5, 'in_progress'), T('5-1', 'pending')]), 4)  # 진행 중이 칸 밖이면 앞을 접어 보인다
+    assert [ln for ln, _ in far] == ['…', '●', '└─┐', '  ○'] and far[0][1]['text'] == L('4줄 위', '4 above')
     # 묶음: 답을 받아 일하는 중이면 state.json 이 blocked 여도 working · busy 면 working · tempo blocked 면 needs
     assert group({'state': 'blocked', 'tempo': 'blocked'}, rows[3]) == 'working'
     assert group({'state': 'blocked', 'tempo': 'blocked'}, rows[4]) == 'blocked'
