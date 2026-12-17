@@ -42,7 +42,7 @@
   세대·진화 단계는 원래 종으로(sp). 같은 지방 모습으로 진화하고(evo_next), 지방 전용 진화형(REGIONAL_EVO)도 있다.
   도감 숫자에는 안 들어가고 st['forms'] 에 따로 모인다(도감 마지막 쪽에 목록).
 - 합체(FUSIONS, SPECIALS 의 'fuse'): 합체 모습마다 도구(FUSE_ITEMS 이름 — 'stone:<합체 모습>')를 쓰고, 가방에서 도구 → 기본 포켓몬 — 레시라무·제크로무 / 솔가레오·루나아라 /
-  블리자포스·레이스포스 하나를 재료로 써서(사라진다 — 팀 밖·개체값 낮은 것부터) 합체 모습이 된다. 레벨·개체값은 기본(큐레무 등)을
+  블리자포스·레이스포스 하나를 재료로 써서(사라진다 — 팀 밖·개체값 낮은 것부터, 이로치·우두머리는 맨 뒤) 합체 모습이 된다. 레벨·개체값은 기본(큐레무 등)을
   따르고, 그 모습의 타입·종족값으로 싸운다. 분리는 없다(2026-10-30).
 - 특수 모습(SPECIALS — 메가진화·원시회귀·울트라버스트·거다이맥스·모습 바꾸기·합체): 세대가 열리면 그 포켓몬 + 그 모습 아이템('stone:<모습>' —
   메가스톤·구슬·울트라네크로Z·모습별 다이수프·도구)으로 바뀐다(change_options · change). 기본 종(합체는 본체) 연구를 마쳐야 한다. 아이템은 모두 쓰면 사라진다(2026-11-12 사용자).
@@ -2611,6 +2611,7 @@ def change(st, i, k, n=1):
 def fuse_options(st, i):
     """가방 i 번째(기본: 큐레무·네크로즈마·버드렉스, 합체 전)와 합칠 재료 [(합체 모습, 재료 가방 번호)] — 재료 종마다 하나,
     동료·합체한 것은 빼고 팀 밖에서 개체값·경험치가 낮은 것부터(개체값·레벨은 기본을 따르니 재료는 아까운 걸 쓰지 않게).
+    이로치·우두머리는 맨 뒤 — 그 종에 다른 개체가 없을 때만 쓴다(2026-12-17 사용자 — 재료의 이로치는 합체 모습에 안 남는다).
     아직 가방에 없는 합체 모습이 앞."""
     m = st['box'][i]
     out = []
@@ -2619,7 +2620,8 @@ def fuse_options(st, i):
             continue
         cands = [j for j, o in enumerate(st['box']) if o['id'] == part and j not in (i, st['partner']) and not o.get('companion')]
         if cands:
-            out.append((f, min(cands, key=lambda j: (j in st.get('team', []), sum(iv_of(st['box'][j])), st['box'][j].get('bxp', 0)))))
+            out.append((f, min(cands, key=lambda j: (bool(st['box'][j].get('shiny') or st['box'][j].get('alpha')), j in st.get('team', []),
+                                                    sum(iv_of(st['box'][j])), st['box'][j].get('bxp', 0)))))
     have = {o['id'] for o in st['box']}
     return sorted(out, key=lambda o: o[0] in have)
 
@@ -5584,6 +5586,11 @@ def selftest():
         research_bump(fu, 646, key)
     assert fu['items'] == {'stone:10022': 1, 'stone:10023': 1} and [k for k, _ in bag_items(fu)] == ['potion', 'stone:10022', 'stone:10023']
     assert fuse_options(fu, 0) == [] and fuse_options(fu, 1) == [(10022, 2)]  # 레시라무(4)는 동료라 못 쓰고, 재료는 팀 밖·개체값 낮은 것
+    fk = {**fu, 'box': [dict(m) for m in fu['box']]}
+    fk['box'][2]['shiny'] = True
+    assert fuse_options(fk, 1) == [(10022, 3)]  # 이로치는 팀에 든 일반 개체보다도 뒤(2026-12-17 사용자)
+    fk['box'][3]['alpha'] = True
+    assert fuse_options(fk, 1) == [(10022, 2)]  # 둘 다 이로치·우두머리면 원래 순서(팀 밖·개체값 낮은 것)
     assert change_options(fu, 1) == [(10022, ('mon', 2), True, '')] and change(fu, 1, 0) == 10022
     assert fu['items']['stone:10022'] == 0 and 10022 in fu['specials']  # 도구도 사라진다 · 합체 모습도 도감 항목(2026-11-12)
     assert fight_line(('hit', 'me', 6, 9, 30, 1, 70, 100, 10)).startswith(L(f'{name(6)}의 ', f'{name(6)} used '))  # 기술 이름
