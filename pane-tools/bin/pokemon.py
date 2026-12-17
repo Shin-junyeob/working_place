@@ -34,7 +34,7 @@
   연속을 끊지 않고, 일한 주말은 하루로 센다.
 - 알(2026-12-07 사용자): 잡을 때 EGG_CATCH 확률로 · 지방 정복 · 배틀 타워 상으로 하나씩 가방에 쌓인다(st['egg_bag'], 개수 제한 없음 — 종류 2·5·7·10·12km 는 EGG_TIER_W 가중치).
   가방에서 알 → 품을 포켓몬(egg_choices — 도감에서 본 1단계 종 중 알 종류가 같은 것, 전설·환상 빼고)을 골라 품는다(incubate, 동시에 EGG_MAX 개). 품은 알은 받은 때(base)부터
-  따로 자라 고른 종이 태어나고, 메인 화면에 한 줄씩(egg_lines). 덤 볼은 없다. 12km 알은 이로치 ×2(EGG_KM_SHINY).
+  따로 자라 고른 종이 태어나고, 메인 화면에 한 줄씩(egg_lines). 덤 볼은 없다. 이로치는 야생의 2배(EGG_SHINY — 12km 도 같다).
 - 주간 과제: 주마다(월요일) WEEKLY 에서 하나 — 이루면 WEEKLY_PRIZE. 일일 과제: 날마다 DAILY 에서 하나 — 이루면 탐색 +DAILY_PRIZE · 슈퍼볼 +DAILY_SUPER(daily · bump 가 함께 센다).
   이룬 과제·받은 오늘 보상 줄은 메인에서 숨긴다(weekly_text · daily_text · today_text 가 '', 2026-12-14 사용자).
 - 리전폼(알로라·가라르·히스이·팔데아 모습, FORMS): 이전 세대 탐색(OLD_GEN_RATE)에 그 종의 세대가 지난 폼이 함께 나온다.
@@ -167,9 +167,9 @@ DAILY = [('catch', 3, '포켓몬 {n}마리 잡기', 'Catch {n} Pokémon'), ('exp
 DAILY_PRIZE = 1
 DAILY_SUPER = 1  # 일일 과제 슈퍼볼(2026-12-09 사용자)
 WEEKLY_PRIZE = [('candy', 1), ('extra', 5)]  # 이상한사탕 1개(아무 포켓몬 즉시 진화) · 탐색 +5 — 볼은 배틀 타워로 넉넉해 뺐다(2026-11-23 사용자)
-EGG_SHINY = 1 / 64
+EGG_SHINY = SHINY_RATE * 2  # 알은 모두(12km 도) 야생의 2배 — 환생·부적 배수는 그 위에 곱한다(2026-12-17 사용자, 전엔 4배 · 12km 8배)
+RAID_SHINY = 1 / 64  # 전설 레이드 보스 — 알과 같은 값을 쓰다 알만 내렸다
 EGG_TIER_W = {'wild': (15, 60, 12, 10, 3), 7: (30, 50, 15, 5, 0), 21: (10, 35, 30, 20, 5), 49: (0, 15, 25, 35, 25)}  # 알 종류(EGG_KM 2·5·7·10·12km) 가중치 — 야생·지방 정복 / 타워 n연승(2026-12-07 사용자)
-EGG_KM_SHINY = {12: 2}  # 12km 알은 이로치 확률 ×2
 MYSTERY_KM, MYSTERY_STEPS = 12, 50  # 12km 알은 종을 고르지 않는다 — 부화할 때 모든 세대 전설·환상 중 무작위(2026-12-16 사용자)
 DONE_SHOW, NEWS_SHOW, STALE = 120, 300, 12 * 3600  # 완료 반응 · 보상 소식 보이는 시간 · 이보다 오래된 needs 는 무시(초)
 
@@ -1394,7 +1394,7 @@ def hatch(st, t, rng=random):
         st['eggs'].remove(e)
         km = egg_km(e)
         n = e['id'] or rng.choice([d for d in DEX if DEX[d][5]])  # 12km 알 — 모든 세대 전설·환상 중 무작위
-        shiny = rng.random() < shiny_rate(st, n, EGG_SHINY) * EGG_KM_SHINY.get(km, 1)
+        shiny = rng.random() < shiny_rate(st, n, EGG_SHINY)
         st['box'].append({'id': n, 'iv': roll_iv(rng, IV_FLOOR), **({'shiny': True} if shiny else {})})
         research_bump(st, n, 'c')
         for key in ('seen', 'caught') + (('shiny',) if shiny else ()):
@@ -1695,7 +1695,7 @@ def raid_release(st):
     if wk and not st['wild']:
         boss = raid_boss(st, wk)[1]
         st['wild'] = {'id': boss, 'balls': RAID_BALLS, 'raid': True, 'week': wk,
-                      **({'shiny': True} if random.random() < shiny_rate(st, boss, EGG_SHINY) else {})}
+                      **({'shiny': True} if random.random() < shiny_rate(st, boss, RAID_SHINY) else {})}
         _mark(st, 'seen', boss)
         if r.get('late'):
             del r['late']
@@ -5238,6 +5238,7 @@ def selftest():
     eg['eggs'], balls0 = eg['eggs'][:1], (eg['balls'], eg['super'], eg['hyper'], eg['master'])
     assert hatch(eg, 1000 + need, type('R', (), {'random': lambda s: 0.0})()) == [(152, True)]  # 고른 종 그대로 · 이로치 · 개체값 바닥값
     assert eg['box'][-1] == {'id': 152, 'iv': [IV_FLOOR] * 6, 'shiny': True}
+    assert EGG_SHINY == SHINY_RATE * 2 and RAID_SHINY == 1 / 64  # 알은 모두 야생의 2배 · 레이드는 그대로(2026-12-17 사용자)
     m12 = {**new_state(), 'seen': [1], 'egg_bag': {'12': 1}}  # 12km — 고르지 않고 품어, 부화하면 전설·환상(이미 품은 종 있는 알은 그대로)
     assert egg_choices(m12, 12) == [None] and incubate(m12, 12, None, 0) is None and m12['eggs'][0]['need'] == MYSTERY_STEPS * EGG_STEP
     assert DEX[hatch(m12, MYSTERY_STEPS * EGG_STEP)[0][0]][5] and m12['box'][-1]['id'] in m12['caught'] and egg_lines(m12, 0) == []
