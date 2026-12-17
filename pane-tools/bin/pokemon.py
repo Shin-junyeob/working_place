@@ -91,6 +91,7 @@ import random
 import re
 import shutil
 import sys
+import threading
 import time
 import zlib
 from datetime import datetime, timedelta
@@ -2721,6 +2722,26 @@ def raid_level(g):
     return 12 + 7 * 7 + (min(g, GENS) - 1) * 5 + _battle.OPP_LV_BONUS + 2
 
 
+def rec_inputs(d, st, gsel):
+    """[추천] 재료 — (미리 계산 열쇠, 후보, 상대). 열쇠는 상대·후보가 같으면 같다(배틀 뒤 경험치·병뚜껑으로 바뀌면 다시 계산)."""
+    cands = [(k, m['id'], box_level(m), iv_of(m)) + alpha_x(m) for k, m in enumerate(st['box'])
+             if gsel[1] in ('R', 'T') or gsel[1] in FORM_RAIDS or gen(m['id']) == gsel[0] or m.get('companion')]
+    opp = gym_opp(d, *gsel, st)
+    return (gsel, hash(repr(opp)), hash(repr(cands))), cands, opp
+
+
+def rec_run(d, cands, opp, gsel):
+    return _battle.recommend(d, cands, opp, size=TOWER_SIZE if gsel[1] == 'T' else _battle.TEAM_MAX, league=gsel[1] == 'L')
+
+
+def rec_bg(out, k, d, cands, opp, gsel):
+    """뒤에서 추천을 계산해 out[k] 에 — 실패하면 지워 [추천]이 그 자리에서 다시 한다(스레드 오류가 화면에 찍히지 않게)."""
+    try:
+        out[k] = rec_run(d, cands, opp, gsel)
+    except Exception:
+        out.pop(k, None)
+
+
 def gym_opp(d, g, i, st=None):
     """체육관 상대 — 전설·환상은 나오지 않는다. i 가 'L' 이면 사천왕·챔피언 팀들 [[(종, 레벨)] × 5],
     'R' 이면 오늘의 전설 레이드 보스 하나, 'M'·'X'·'A' 면 모습 레이드 보스(g 가 그 모습 번호)
@@ -3075,6 +3096,7 @@ def main(scr):
     view, top, msg, dg, sel = 'main', 0, '', 0, 0  # dg: 도감 쪽(0 전체 · 세대 · 리전폼 · 특수 모습) · sel: 가방·도감에서 커서가 놓인 줄
     info = None  # 도감 상세로 보고 있는 번호
     gsel, rec, battle_now, wr_cache, confirm = None, None, None, {}, None
+    rec_pre, rec_job = {}, None  # [추천] 미리 계산 — 열쇠(rec_inputs) → 팀(None 은 계산 중) · 뒤에서 도는 스레드 하나
     rkind, gkeep = 'M', (0, 0)  # 레이드 목록 화면의 레이드 · 들어오기 전 체육관 화면 자리(왼쪽 줄, 오른쪽 칸)
     chg = None  # 변신 화면이 다루는 가방 번호
     use_last = {}  # 다시 열면 그 줄에서 — 알 종류(egg:km)마다 마지막으로 품은 종(같은 종 여러 개, 2026-12-16 사용자) · 'cap' 은 병뚜껑(은·금 함께)을 마지막에 쓴 (가방 번호, 종)(2026-12-17 사용자)
@@ -4033,6 +4055,17 @@ def main(scr):
                     scr.refresh()
                     scr.timeout(max(60, 600 - int((time.time() - t0) * 1000)))
 
+        if view == 'gym' and gsel and BATTLE and not (rec_job and rec_job.is_alive()):  # 고른 상대의 [추천]을 키를 기다리는 동안 뒤에서
+            try:  # 레이드는 후보가 가방 전체라 누를 때 4~10초 멈췄다(2026-12-17 사용자)
+                rk, rc, ro = rec_inputs(BATTLE, st, gsel)
+            except Exception:  # 아직 못 여는 상대 등 — [추천]을 누를 때와 같게 그 자리에서 다룬다
+                rk = None
+            if rk is not None and rk not in rec_pre:
+                if len(rec_pre) > 30:
+                    rec_pre.clear()
+                rec_pre[rk] = None
+                rec_job = threading.Thread(target=rec_bg, args=(rec_pre, rk, BATTLE, rc, ro, gsel), daemon=True)
+                rec_job.start()
         key = getkey(scr, 2000)
         wheel, mx, my, mb = 0, -1, -1, 0
         if key == curses.KEY_MOUSE:  # 휠: 위는 BUTTON4, 아래는 macOS ncurses 6.0(마우스 v1)에 BUTTON5 가 없어 REPORT_MOUSE_POSITION 으로
@@ -4458,9 +4491,12 @@ def main(scr):
         if act == 'rec' and view == 'gym':
             put(scr, 9, 1, L('추천 팀을 계산하는 중…', 'Working out a team…'), curses.A_DIM)
             scr.refresh()
-            cands = [(k, m['id'], box_level(m), iv_of(m)) + alpha_x(m) for k, m in enumerate(st['box']) if gsel[1] in ('R', 'T') or gsel[1] in FORM_RAIDS or gen(m['id']) == gsel[0] or m.get('companion')]
-            opp = gym_opp(BATTLE, *gsel, st)
-            pick = _battle.recommend(BATTLE, cands, opp, size=TOWER_SIZE if gsel[1] == 'T' else _battle.TEAM_MAX, league=gsel[1] == 'L')
+            rk, cands, opp = rec_inputs(BATTLE, st, gsel)
+            if rec_pre.get(rk, 0) is None and rec_job:  # 뒤에서 이 상대를 계산하는 중 — 남은 만큼만 기다린다
+                rec_job.join()
+            pick = rec_pre.get(rk)
+            if pick is None:
+                pick = rec_run(BATTLE, cands, opp, gsel)
             rec = (gsel, pick, repr(opp) if gsel[1] == 'T' else '')  # 승률은 화면이 그 순서로 계산한다
             msg = ''
         if act == 'apply' and view == 'gym' and rec and rec[0] == gsel and \
@@ -5238,6 +5274,9 @@ def selftest():
     eg['eggs'], balls0 = eg['eggs'][:1], (eg['balls'], eg['super'], eg['hyper'], eg['master'])
     assert hatch(eg, 1000 + need, type('R', (), {'random': lambda s: 0.0})()) == [(152, True)]  # 고른 종 그대로 · 이로치 · 개체값 바닥값
     assert eg['box'][-1] == {'id': 152, 'iv': [IV_FLOOR] * 6, 'shiny': True}
+    pre = {'k': None}
+    rec_bg(pre, 'k', None, [(0, 1, 5)], [(1, 5)], (1, 1))  # 뒤 계산이 실패하면 자리를 비워 [추천]이 그 자리에서 다시 한다
+    assert pre == {}
     assert EGG_SHINY == SHINY_RATE * 2 and RAID_SHINY == 1 / 64  # 알은 모두 야생의 2배 · 레이드는 그대로(2026-12-17 사용자)
     m12 = {**new_state(), 'seen': [1], 'egg_bag': {'12': 1}}  # 12km — 고르지 않고 품어, 부화하면 전설·환상(이미 품은 종 있는 알은 그대로)
     assert egg_choices(m12, 12) == [None] and incubate(m12, 12, None, 0) is None and m12['eggs'][0]['need'] == MYSTERY_STEPS * EGG_STEP

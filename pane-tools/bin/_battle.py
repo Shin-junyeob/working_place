@@ -118,8 +118,12 @@ def factor(d, atk, defs):
 
 
 def best_attack(d, me, foe):
-    """me 의 타입 중 foe 에 가장 아픈 것 (타입, 배율)."""
-    return max(((t, factor(d, t, d['types'][foe])) for t in d['types'][me]), key=lambda x: x[1])
+    """me 의 타입 중 foe 에 가장 아픈 것 (타입, 배율). 종 둘로만 정해지니 d 에 기억해 둔다 — 추천 한 번에 100만 번 불려
+    레이드 추천(가방 전체 후보)이 10초 넘게 멈췄다(2026-12-17 사용자). d 는 load() 가 읽은 사본이라 파일로 다시 쓰이지 않는다."""
+    memo = d.setdefault('_best', {})
+    if (me, foe) not in memo:
+        memo[me, foe] = max(((t, factor(d, t, d['types'][foe])) for t in d['types'][me]), key=lambda x: x[1])
+    return memo[me, foe]
 
 
 def matchup(d, me, foe):
