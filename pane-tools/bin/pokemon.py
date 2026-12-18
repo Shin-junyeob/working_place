@@ -91,7 +91,7 @@ import random
 import re
 import shutil
 import sys
-import threading
+import multiprocessing
 import time
 import zlib
 from datetime import datetime, timedelta
@@ -2734,11 +2734,52 @@ def rec_run(d, cands, opp, gsel):
     return _battle.recommend(d, cands, opp, size=TOWER_SIZE if gsel[1] == 'T' else _battle.TEAM_MAX, league=gsel[1] == 'L')
 
 
-def rec_bg(out, k, d, cands, opp, gsel):
-    """뒤에서 추천을 계산해 out[k] 에 — 실패하면 지워 [추천]이 그 자리에서 다시 한다(스레드 오류가 화면에 찍히지 않게)."""
+def rec_child(tx, d, cands, opp, gsel):
+    """따로 뜬 프로세스에서 [추천]을 계산해 보낸다(실패는 False). 스레드로 돌 때는 화면과 GIL 을 나눠 써
+    계산하는 동안 키 반응이 6배 느렸다 — 레이드·타워 렉(2026-12-18 사용자)."""
+    sys.stderr = open(os.devnull, 'w')  # 자식의 오류 글이 게임 화면에 찍히지 않게
     try:
-        out[k] = rec_run(d, cands, opp, gsel)
-    except Exception:
+        os.nice(10)
+        tx.send(rec_run(d, cands, opp, gsel))
+    except BaseException:
+        tx.send(False)
+
+
+def rec_start(out, k, d, cands, opp, gsel):
+    """k 의 [추천]을 뒤에서 시작 — 받을 때까지 out[k] 는 None. 일감 (열쇠, 프로세스, 받는 끝)."""
+    ctx = multiprocessing.get_context('fork')
+    rx, tx = ctx.Pipe(duplex=False)
+    p = ctx.Process(target=rec_child, args=(tx, d, cands, opp, gsel), daemon=True)
+    p.start()
+    tx.close()
+    out[k] = None
+    return k, p, rx
+
+
+def rec_take(out, job, wait=False):
+    """끝난 일감의 결과를 out 에 받고 None — 아직이면 일감을 그대로. wait 면 끝날 때까지 기다린다."""
+    k, p, rx = job
+    if not rx.poll(60 if wait else 0):
+        if wait:  # 1분 넘게 답이 없다 — 끊고 [추천]이 그 자리에서 한다
+            rec_stop(out, job)
+            return None
+        return job
+    try:
+        out[k] = rx.recv()
+    except (EOFError, OSError):  # 결과 없이 죽었다 — 실패로 두어 다시 돌지 않게
+        out[k] = False
+    rx.close()
+    p.join()
+    return None
+
+
+def rec_stop(out, job):
+    """다른 상대로 넘어갔다 — 하던 계산을 끊고 자리를 비운다(그 상대로 돌아오면 다시)."""
+    k, p, rx = job
+    p.terminate()
+    p.join()
+    rx.close()
+    if out.get(k) is None:
         out.pop(k, None)
 
 
@@ -3096,7 +3137,7 @@ def main(scr):
     view, top, msg, dg, sel = 'main', 0, '', 0, 0  # dg: 도감 쪽(0 전체 · 세대 · 리전폼 · 특수 모습) · sel: 가방·도감에서 커서가 놓인 줄
     info = None  # 도감 상세로 보고 있는 번호
     gsel, rec, battle_now, wr_cache, confirm = None, None, None, {}, None
-    rec_pre, rec_job = {}, None  # [추천] 미리 계산 — 열쇠(rec_inputs) → 팀(None 은 계산 중) · 뒤에서 도는 스레드 하나
+    rec_pre, rec_job = {}, None  # [추천] 미리 계산 — 열쇠(rec_inputs) → 팀(None 은 계산 중 · False 는 실패) · 따로 뜬 프로세스 하나
     rkind, gkeep = 'M', (0, 0)  # 레이드 목록 화면의 레이드 · 들어오기 전 체육관 화면 자리(왼쪽 줄, 오른쪽 칸)
     chg = None  # 변신 화면이 다루는 가방 번호
     use_last = {}  # 다시 열면 그 줄에서 — 알 종류(egg:km)마다 마지막으로 품은 종(같은 종 여러 개, 2026-12-16 사용자) · 'cap' 은 병뚜껑(은·금 함께)을 마지막에 쓴 (가방 번호, 종)(2026-12-17 사용자)
@@ -4055,17 +4096,20 @@ def main(scr):
                     scr.refresh()
                     scr.timeout(max(60, 600 - int((time.time() - t0) * 1000)))
 
-        if view == 'gym' and gsel and BATTLE and not (rec_job and rec_job.is_alive()):  # 고른 상대의 [추천]을 키를 기다리는 동안 뒤에서
+        multiprocessing.active_children()  # 끝난 자식(배지 그림·추천)을 거둔다 — 좀비가 남지 않게
+        if rec_job:  # 뒤 계산이 끝났으면 받아 둔다(어느 화면이든)
+            rec_job = rec_take(rec_pre, rec_job)
+        if view == 'gym' and gsel and BATTLE:  # 고른 상대의 [추천]을 키를 기다리는 동안 따로 뜬 프로세스에서
             try:  # 레이드는 후보가 가방 전체라 누를 때 4~10초 멈췄다(2026-12-17 사용자)
                 rk, rc, ro = rec_inputs(BATTLE, st, gsel)
             except Exception:  # 아직 못 여는 상대 등 — [추천]을 누를 때와 같게 그 자리에서 다룬다
                 rk = None
             if rk is not None and rk not in rec_pre:
+                if rec_job:  # 앞 상대를 아직 계산 중 — 지금 고른 상대가 먼저(리그 20초가 다음 상대를 막지 않게)
+                    rec_stop(rec_pre, rec_job)
                 if len(rec_pre) > 30:
                     rec_pre.clear()
-                rec_pre[rk] = None
-                rec_job = threading.Thread(target=rec_bg, args=(rec_pre, rk, BATTLE, rc, ro, gsel), daemon=True)
-                rec_job.start()
+                rec_job = rec_start(rec_pre, rk, BATTLE, rc, ro, gsel)
         key = getkey(scr, 2000)
         wheel, mx, my, mb = 0, -1, -1, 0
         if key == curses.KEY_MOUSE:  # 휠: 위는 BUTTON4, 아래는 macOS ncurses 6.0(마우스 v1)에 BUTTON5 가 없어 REPORT_MOUSE_POSITION 으로
@@ -4492,10 +4536,10 @@ def main(scr):
             put(scr, 9, 1, L('추천 팀을 계산하는 중…', 'Working out a team…'), curses.A_DIM)
             scr.refresh()
             rk, cands, opp = rec_inputs(BATTLE, st, gsel)
-            if rec_pre.get(rk, 0) is None and rec_job:  # 뒤에서 이 상대를 계산하는 중 — 남은 만큼만 기다린다
-                rec_job.join()
+            if rec_job and rec_job[0] == rk:  # 뒤에서 이 상대를 계산하는 중 — 남은 만큼만 기다린다
+                rec_job = rec_take(rec_pre, rec_job, wait=True)
             pick = rec_pre.get(rk)
-            if pick is None:
+            if pick is None or pick is False:  # 미리 못 했거나 뒤에서 실패 — 여기서 한다
                 pick = rec_run(BATTLE, cands, opp, gsel)
             rec = (gsel, pick, repr(opp) if gsel[1] == 'T' else '')  # 승률은 화면이 그 순서로 계산한다
             msg = ''
@@ -5274,9 +5318,17 @@ def selftest():
     eg['eggs'], balls0 = eg['eggs'][:1], (eg['balls'], eg['super'], eg['hyper'], eg['master'])
     assert hatch(eg, 1000 + need, type('R', (), {'random': lambda s: 0.0})()) == [(152, True)]  # 고른 종 그대로 · 이로치 · 개체값 바닥값
     assert eg['box'][-1] == {'id': 152, 'iv': [IV_FLOOR] * 6, 'shiny': True}
-    pre = {'k': None}
-    rec_bg(pre, 'k', None, [(0, 1, 5)], [(1, 5)], (1, 1))  # 뒤 계산이 실패하면 자리를 비워 [추천]이 그 자리에서 다시 한다
-    assert pre == {}
+    pre, real_run = {}, rec_run  # [추천] 미리 계산 — 따로 뜬 프로세스(2026-12-18 레이드·타워 렉)
+    job = rec_start(pre, 'k', None, [(0, 1, 5)], [(1, 5)], (1, 1))
+    assert rec_take(pre, job, wait=True) is None and pre == {'k': False}  # 실패는 False — 다시 돌지 않고 [추천]이 그 자리에서
+    globals()['rec_run'] = lambda *a: [3, 1]
+    job = rec_start(pre, 'j', None, [], [], (1, 1))
+    assert rec_take(pre, job, wait=True) is None and pre['j'] == [3, 1]  # 결과가 파이프로 돌아온다
+    globals()['rec_run'] = lambda *a: time.sleep(30)
+    job = rec_start(pre, 's', None, [], [], (1, 1))
+    rec_stop(pre, job)  # 다른 상대로 넘어가면 끊고 자리를 비운다
+    assert 's' not in pre and not job[1].is_alive()
+    globals()['rec_run'] = real_run
     assert EGG_SHINY == SHINY_RATE * 2 and RAID_SHINY == 1 / 64  # 알은 모두 야생의 2배 · 레이드는 그대로(2026-12-17 사용자)
     m12 = {**new_state(), 'seen': [1], 'egg_bag': {'12': 1}}  # 12km — 고르지 않고 품어, 부화하면 전설·환상(이미 품은 종 있는 알은 그대로)
     assert egg_choices(m12, 12) == [None] and incubate(m12, 12, None, 0) is None and m12['eggs'][0]['need'] == MYSTERY_STEPS * EGG_STEP
@@ -5427,17 +5479,20 @@ def selftest():
         assert sum(c == (255, 196, 32, 255) for r in cn for c in r) == sum(ch == '#' for k in _pokedata.ROMAN[g - 1] for row in ln[k] for ch in row) * _pokedata.CHARM_DOT ** 2
     assert MEDAL_ART['gen3'] == 'shiny-charm-3' and _pokedata._src('item:shiny-charm-3') == 'items/gen5/shiny-charm-3'
     # 훈장·배지 한 장은 뒤에서 만들고 디스크에 남긴다 — 다음 실행(메모리 비움)은 기다리지 않고 바로
-    real_sp, real_strip = _pokedata.SPRITES, _pokedata.strip
+    real_sp, real_strip, real_local = _pokedata.SPRITES, _pokedata.strip, _pokedata._local
     try:
         _pokedata.SPRITES, _pokedata.strip = tempfile.mkdtemp(), lambda ids, h, gap=4: [[(9, 9, 9, 255)] * 2] * h
+        _pokedata._local = lambda n: '/원본'  # 원본 그림은 받아 둔 것으로
         made_ = _pokedata.strip_image(['x'], 2, 'png', wait=True)
         assert made_ and made_[1:] == (2, 2)
         _pokedata._sprites.clear()
         assert _pokedata.strip_image(['x'], 2, 'png') == made_  # 디스크에서
         _pokedata._sprites.clear()
-        assert _pokedata.strip_image(['y'], 2, 'png') is None  # 처음 보는 조합은 뒤에서 — 그 자리에선 None
+        assert _pokedata.strip_image(['y'], 2, 'png') is None  # 처음 보는 조합은 따로 뜬 프로세스에서 — 그 자리에선 None
+        _pokedata._building[('strip', ('y',), 2, 'png', 0)].join()
+        assert _pokedata.strip_image(['y'], 2, 'png')[1:] == (2, 2)  # 자식이 디스크에 남긴 것을 읽는다
     finally:
-        _pokedata.SPRITES, _pokedata.strip = real_sp, real_strip
+        _pokedata.SPRITES, _pokedata.strip, _pokedata._local = real_sp, real_strip, real_local
     # 훈장 도구 그림: gen9 → gen8 → gen5 순서로 찾은 폴더에서(없으면 바로 아래), 흰 테두리가 없으면 두른다(2026-11-10 사용자)
     assert _pokedata._src('item:poke-ball') == 'items/gen5/poke-ball' and _pokedata._src('item:rusted-sword') == 'items/gen8/rusted-sword'
     assert _pokedata._src('item:galarica-twig') == 'items/galarica-twig' and all(a in _pokedata.ITEM_DIR or a.startswith('shiny-charm-') or

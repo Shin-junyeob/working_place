@@ -14,8 +14,10 @@ import hashlib
 import io
 import json
 import marshal
+import multiprocessing
 import os
 import struct
+import sys
 import threading
 import time
 import urllib.request
@@ -585,13 +587,22 @@ def egg_image(km, height, kind='six'):
 
 
 STRIP_VER = 2  # 훈장·배지 그림 만드는 법(strip·grid·outline·charm_numeral)을 바꾸면 올린다 — 디스크에 둔 옛 그림을 버린다
-_building = set()
+_building = {}  # 만드는 중인 열쇠 → 따로 뜬 프로세스
+STRIP_JOBS = 2  # 한 번에 만드는 그림 수 — 하나가 코어 하나·메모리 수십 MB(이 PC 는 8GB)
+
+
+def _bg(job):
+    """따로 뜬 프로세스에서 job() — 스레드면 화면과 GIL 을 나눠 써 그동안 키 하나에 5초 걸렸다(2026-12-18 사용자).
+    오류 글은 버린다(게임 화면에 찍히지 않게)."""
+    sys.stderr = open(os.devnull, 'w')
+    os.nice(10)
+    job()
 
 
 def strip_image(ids, height, kind='six', per_row=0, wait=False):
     """strip()(per_row 를 주면 grid()) 을 Sixel (문자열, 가로, 세로) 또는 PNG (바이트, 가로, 세로) 로 — 같은 조합은 다시 만들지 않는다.
     배지 9줄짜리 한 장이 4~6초 걸려(Scale2x·Sixel 이 순수 파이썬) 체육관을 열 때마다 화면이 멈췄다(2026-11-11 사용자) —
-    그래서 뒤에서 만들고(준비 전엔 None, 다음 화면 갱신에 나온다) 다 만든 것은 sprites/strips/ 에 남겨 다음 실행이 바로 쓴다.
+    그래서 따로 뜬 프로세스에서 만들고(준비 전엔 None, 다음 화면 갱신에 나온다) 다 만든 것은 sprites/strips/ 에 남겨 다음 실행이 바로 쓴다.
     wait 면 그 자리에서 만든다(시험용)."""
     key = ('strip', tuple(ids), height, kind, per_row)
     if key in _sprites:
@@ -617,16 +628,16 @@ def strip_image(ids, height, kind='six', per_row=0, wait=False):
                 marshal.dump(val, f)
             os.replace(tmp, path)  # 다른 허브가 반쯤 쓴 파일을 읽지 않게
         except Exception:
-            pass  # 못 만들어도 화면은 그림 없이 간다
-        finally:
-            _building.discard(key)
+            pass  # 못 만들어도 화면은 그림 없이 간다 — 디스크에 없으니 다음 화면 갱신에 다시
 
     if wait:
         make()
         return _sprites.get(key)
-    if key not in _building:
-        _building.add(key)
-        threading.Thread(target=make, daemon=True).start()
+    job = _building.get(key)
+    if (job is None or not job.is_alive()) and sum(p.is_alive() for p in _building.values()) < STRIP_JOBS \
+            and all([_local(n) for n in ids]):  # 원본은 여기서 받는다 — 자식이 받다가 끝나면 끊긴다
+        _building[key] = p = multiprocessing.get_context('fork').Process(target=_bg, args=(make,), daemon=True)
+        p.start()
     return None
 
 
