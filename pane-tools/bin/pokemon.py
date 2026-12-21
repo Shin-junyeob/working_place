@@ -3088,6 +3088,17 @@ def type_attr(t):
     return (curses.color_pair(TYPE_PAIR0 + t) if t in TYPE_COLOR and curses.COLOR_PAIRS > TYPE_PAIR0 + 18 else 0) | curses.A_BOLD
 
 
+def key_waiting(scr, wait):
+    """wait 초 안에 키가 오면 True — 키는 되돌려 놓아 다음 getkey 가 받는다."""
+    scr.timeout(int(wait * 1000))
+    try:
+        k = scr.get_wch()
+    except curses.error:
+        return False
+    curses.ungetch(k) if isinstance(k, int) else curses.unget_wch(k)
+    return True
+
+
 def fx_mode():
     """배틀 연출 — 'off'(없음) · 'full'(색 + 프레임) · 'lite'(색만). 설정 battle_fx: auto(기본 — Sixel 이면 lite) · full · off."""
     v = _lang.get('battle_fx', 'auto')
@@ -3171,7 +3182,8 @@ def toggle_showcase(st, b):
 
 
 STAGE_ROWS = 5  # 만남 화면들(발견·배틀·볼·결과·세대 개방)의 그림 높이 — 패널 구석에 작게 두고 쓰는데 14줄로 커졌다(2026-12-21 사용자). 큰 패널이어도 그대로
-KEY_HUSH = 0.5  # 발견·결과·축하 화면이 뜬 뒤 키를 받지 않는 시간(초) — 연타로 지나치지 않게(2026-12-21 시안 A, 써 보며 맞춘다)
+KEY_HUSH = 0.4  # ✨·전설·환상을 만났거나 새 세대가 열린 화면에서만 키를 받지 않는 시간(초) — 연타로 지나치지 않게. 새 종·볼·결과 화면에도 걸었더니
+# Enter 0.15초 연타에 한 마리 11번(4번이면 되는데)이라 렉처럼 느껴졌다(2026-12-22 사용자)
 
 
 def bar(frac, width, on='█', off='░'):
@@ -3393,7 +3405,6 @@ def main(scr):
         if view == 'fight' and battle_now.get('wild') and battle_now['won'] and battle_now['k'] >= len(battle_now['ev']) and st['wild']:
             # 이긴 야생 배틀은 누를 것 없이 볼 화면으로 — [잡으러 가기] 한 단계를 없앴다(2026-12-21 시안 A). 결과는 그 화면 첫 줄에
             view, ball_pick, focus, msg = 'wild', default_ball(st), 'throw_sel', battle_now['wild']
-            hush = time.time() + (KEY_HUSH if battle_now.get('met') else 0.3)
             scr.timeout(2000)
         if view == 'wild' and not st['wild']:  # 다른 창에서 끝났다
             view = 'main'
@@ -4366,7 +4377,8 @@ def main(scr):
                         hp_box(scr, *spots[side], bw, label, lv_, round(hp0 - (hp0 - hit[6]) * (f + 1) / FX_FRAMES), hit[7], side == 'me', rev=f == 0, attr=lat)
                         put(scr, spots[side][0] + 3, spots[side][1], (FX_GLYPH.get(hit[8], '*') * (2 * f + 2))[:bw - 4], type_attr(hit[8]))
                         scr.refresh()
-                        time.sleep(FX_FRAME_S)
+                        if key_waiting(scr, FX_FRAME_S):  # 누른 키가 있으면 연출을 접고 바로 받는다(2026-12-22 사용자)
+                            break
                     put(scr, spots[side][0] + 3, spots[side][1], ' ' * bw)  # 글자 효과를 지운다
                     scr.refresh()
                     scr.timeout(max(60, 600 - int((time.time() - t0) * 1000)))
@@ -4947,7 +4959,7 @@ def main(scr):
                                       'shiny': {pm['id']} if pm.get('shiny') else set(), 'foe_shiny': bool(wd0.get('shiny') and not wd0.get('disguise')), 'foe_alpha': bool(wd0.get('alpha'))}
                         msg = ''
                         if stop_:
-                            view, found, focus, hush = 'found', {'wd': wd0, 'tags': tags, 'b': battle_now}, 'go', time.time() + KEY_HUSH
+                            view, found, focus, hush = 'found', {'wd': wd0, 'tags': tags, 'b': battle_now}, 'go', time.time() + (KEY_HUSH if is_legend(shown(wd0)) or wd0.get('shiny') and not wd0.get('disguise') else 0)
                         else:
                             view = 'fight'
                             scr.timeout(600)  # 기록을 한 줄씩 — 체육관 배틀과 같게
@@ -4978,13 +4990,11 @@ def main(scr):
                             (L('새 종', 'NEW') + (f' · {g_}' + L('세대 도감', ' gen Pokédex') + f' {d0} → {d0 + 1}' if real in DEX else L(' · 리전폼', ' · regional form'))) if not known else \
                             L(f'가진 종 · 가방 {sum(x_["id"] == real for x_ in st["box"])}마리', f'owned · {sum(x_["id"] == real for x_ in st["box"])} in the bag')
                         got_now = {'n': real, 'shiny': bool(dsh), 'won': True, 'title': L('잡았다! ', 'Gotcha! ') + nm, 'sub': sub_, 'lines': lines}
-                        special_ = not known or dsh or DEX[sp(real)][5] or ditto
                     else:
                         nm = wild_name(wd0)
                         got_now = {'n': n, 'shiny': bool(dsh and not ditto), 'won': False, 'title': L(f'{nm}{jo(nm, "은", "는")} 도망쳐 버렸다…', f'{nm} ran away…'),
                                    'sub': ' · '.join(x_ for x_, _ in tags), 'lines': []}
-                        special_ = True
-                    view, focus, hush = 'got', None, time.time() + (KEY_HUSH if special_ else 0)
+                    view, focus = 'got', None
             elif act == 'run' and st['wild']:
                 if st['wild'].get('raid'):  # 레이드 보스를 놓아주면 그 주 레이드는 끝
                     raid_done(st)
