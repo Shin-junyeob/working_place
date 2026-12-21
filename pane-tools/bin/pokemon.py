@@ -68,7 +68,7 @@
 - 메타몽(DITTO): 야생에선 다른 일반 포켓몬으로 변신해 나오고(disguises · wild['disguise'] · shown), 잡아야 정체가 드러난다.
   이로치 메타몽도 변신한 모습은 보통 색 — 이로치인 것은 정체와 함께 드러난다.
   조로아·조로아크(히스이 포함, ZORUA)는 팀 마지막 포켓몬(없으면 동료)의 환영으로 나온다(illusion) — 같은 disguise 구조.
-- 이로치: 탐색마다 SHINY_RATE(리전폼도 — 우두머리도 같다). 같은 종이라도 이로치와 기본 모습은 다른 포켓몬으로 친다(가방 1/10 · 진화 갈래 고르기 모두 따로). 이름은 금색.
+- 이로치: 탐색마다 SHINY_RATE(리전폼도 — 우두머리도 같다). 같은 종이라도 이로치와 기본 모습은 다른 포켓몬으로 친다(진화 갈래 고르기는 따로) — 출현의 가방 1/10 은 이로치만 있어도 가진 종(2026-12-21 사용자). 이름은 금색.
 - 화면(2026-11-05 개편): 메인은 맨 위 장식 두 줄(도감 훈장 자동 dex_medals · 고른 장식 SHOWCASE_MAX) · 동료(그림·이름·물약 병 게이지, Enter 면 동료 고르기) · 팀 3×2 칸(크기는 패널에 맞춰 team_layout,
   Enter 면 그 자리 고르기 slotpick — 이름 찾기·Tab 정렬, set_slot) · 오른쪽 네모 버튼(side_buttons — 탐색·도감·가방·교환·훈장·체육관·닫기).
   풀숲 만남은 따로(view 'wild'): 가운데 포켓몬(big_art — Sixel 은 SIXEL_SCALE 배로 그려져 그만큼 당긴다) 위에 고른 볼의 포획 확률
@@ -738,9 +738,10 @@ def check_badges(st, today=None):
     return new
 
 
-def boxed(st, shiny=False):
-    """가방에 있는 종 — 이로치와 기본 모습은 따로 센다."""
-    return {m['id'] for m in st['box'] if bool(m.get('shiny')) == bool(shiny)}
+def boxed(st, shiny=None):
+    """가방에 있는 종 — 출현 확률은 이로치·기본 모습을 가리지 않고(이로치 뮤만 있어도 뮤를 가진 것 — 2026-12-21 사용자), True·False 를 주면
+    그쪽만(진화 갈래 고르기)."""
+    return {m['id'] for m in st['box'] if shiny is None or bool(m.get('shiny')) == shiny}
 
 
 def wild_odds(st):
@@ -953,7 +954,7 @@ def opened_evolutions(st, n):
 def evolutions(st, n, shiny=False):
     """진화할 수 있는 다음 모습들 — 열린 세대 안에서. 갈래가 여럿이면 도감에 아직 없는 모습 먼저(물약 목록이 '→ 미등록' 으로 보여 주는 그것,
     2026-12-14 사용자), 없으면 가방에 아직 없는 모습, 다 있으면 전부. 같은 모습이 여럿이어도 된다(2026-10-28 중복 포획부터)."""
-    opts, inbag = opened_evolutions(st, n), boxed(st, shiny)  # 이로치는 이로치끼리
+    opts, inbag = opened_evolutions(st, n), boxed(st, bool(shiny))  # 이로치는 이로치끼리
     new = [] if shiny else [c for c in opts if c not in inbag and c not in st['caught'] and c not in st.get('forms', [])]
     return new or [c for c in opts if c not in inbag] or opts
 
@@ -2098,8 +2099,6 @@ def draw_info(scr, st, n, h, w, gold):
     # 이로치를 잡았으면 보통·이로치 그림을 나란히(2026-11-09 사용자 — 전엔 이로치만 보여 보통 색을 볼 수 없었다)
     # 리전폼·합체·특수 모습은 'form:번호' — 숫자 그대로 넘기면 10000 위라 이로치 그림(히트로토무 10008 → 이로치 어니부기)이 나왔다(2026-11-12)
     sids = [art_of(n)] + ([art_of({'id': n, 'shiny': True})] if sh else [])
-    if len(sids) > 1:
-        room -= 1  # 그림 아래 '보통 · ✨' 줄
     if room < 4:
         return None
     half, art = (w - 2) // len(sids), None
@@ -2109,9 +2108,6 @@ def draw_info(scr, st, n, h, w, gold):
             put(scr, y + 1, 1, L('그림 받는 중…', 'Loading the picture…'), curses.A_DIM)
             return None
         art = join_art(art, a)
-        if len(sids) > 1:
-            label = '✨' if k else L('보통', 'normal')
-            put(scr, y + 1 + (a[6] if a else room), 1 + k * half + max(0, (half - memo_w(label)) // 2), label, gold if k else curses.A_DIM)
     return art
 
 
@@ -6036,6 +6032,9 @@ def selftest():
         hu['wild'] = None
     assert len(got_) == 300 and {gen(sp(n)) for n in got_} == {1} and 0.17 < sum(map(is_legend, got_)) / 300 < 0.34  # 전설·환상 합쳐 25%
     assert '1' in explore_place(hu) and '25%' in hunt_text(hu) and '%' not in hunt_text({**hu, 'hunt': 0})
+    sm = {**hu, 'box': [{'id': n, **({'shiny': True} if n == 151 else {})} for n in hu['caught']]}  # 이로치 뮤만 있어도 뮤를 가진 것 — 전설 다섯 종이 같은 몫
+    ws_ = dict(zip(hunt_pool(sm, 1), old_weights(hunt_pool(sm, 1), boxed(sm))))
+    assert abs(ws_[151] - ws_[150]) < 1e-9 and boxed(sm, True) == {151} and 151 not in boxed(sm, False)
     only1 = {**hu, 'league': {}, 'caught': [n for n in DEX if gen(n) == 1 and wild_ok(n)]}  # 1세대에 머물러도 야생을 다 잡았으면 1세대를 고른다 — 리전폼은 아직
     assert opened_gen(only1) == 1 and hunt_gen(only1) == 1 and not any(n in FORMS for n in hunt_pool(only1, 1))
     TYPES.update({n: [11] for n in DEX}); TYPES[144] = [15]
