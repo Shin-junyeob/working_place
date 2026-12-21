@@ -3411,7 +3411,8 @@ def toggle_showcase(st, b):
 
 
 STAGE_ROWS = 5  # 만남 화면들(발견·배틀·볼·결과·세대 개방)의 그림 높이 — 패널 구석에 작게 두고 쓰는데 14줄로 커졌다(2026-12-21 사용자). 큰 패널이어도 그대로
-KEY_HUSH = 0.4  # ✨·전설·환상을 만났거나 새 세대가 열린 화면에서만 키를 받지 않는 시간(초) — 연타로 지나치지 않게. 새 종·볼·결과 화면에도 걸었더니
+KEY_HUSH = 0.4  # 새 세대가 열린 화면(세대마다 한 번)에서만 키를 받지 않는 시간(초). ✨·전설·환상 발견에도 걸었더니 Enter 가 씹힌다고 해서 뺐다(2026-12-22 사용자).
+# 그 전엔 새 종·볼·결과 화면에도 걸었더니
 # Enter 0.15초 연타에 한 마리 11번(4번이면 되는데)이라 렉처럼 느껴졌다(2026-12-22 사용자)
 
 
@@ -5287,7 +5288,7 @@ def main(scr):
                                       'shiny': {pm['id']} if pm.get('shiny') else set(), 'foe_shiny': bool(wd0.get('shiny') and not wd0.get('disguise')), 'foe_alpha': bool(wd0.get('alpha'))}
                         msg = ''
                         if stop_:
-                            view, found, focus, hush = 'found', {'wd': wd0, 'tags': tags, 'b': battle_now}, 'go', time.time() + (KEY_HUSH if is_legend(shown(wd0)) or wd0.get('shiny') and not wd0.get('disguise') else 0)
+                            view, found, focus = 'found', {'wd': wd0, 'tags': tags, 'b': battle_now}, 'go'
                         else:
                             view = 'fight'
                             scr.timeout(600)  # 기록을 한 줄씩 — 체육관 배틀과 같게
