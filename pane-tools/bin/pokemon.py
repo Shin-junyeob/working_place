@@ -156,6 +156,9 @@ IV_FLOOR = 12  # 알·전설·환상은 개체값이 최소 이만큼 — 여섯
 # 내던 몫(후보 529 · 전설·환상 68 → 한 종 0.88%, 전체 60%) — 8세대쯤 특정 전설 재회 약 15일이라는 그때 결정은 그대로.
 OLD_LEGEND_EACH = 0.0088
 OLD_LEGEND_CAP = 0.6  # 전설·환상 전체 몫 상한 — 전설이 많아져도 섞기 탐색의 대부분을 차지하지 않게
+# 최소치(2026-12-21 사용자 — 1세대에 머물며 전설을 더 잡으려는데 한 종에 600번에 1번꼴) — 전설이 적은 초반 세대는 위 몫만으로는 너무 드물다.
+# 섞기 탐색에서 한 종 5%·합쳐 25% 는 되게(1세대 5종 → 탐색 20번에 1번). 이미 더 높은 후반 세대는 그대로, 한 종 5% 라 연달아 나오지도 않는다.
+OLD_LEGEND_MIN_EACH, OLD_LEGEND_MIN = 0.05, 0.25
 OLD_GEN_RATE = 0.2  # 탐색 5번 중 1번은 이전 세대 전체에서 — 다 채운 세대도 이로치를 노릴 수 있게(현재 8 : 이전 2)
 EGG_CATCH, EGG_MAX, EGG_STEP = 0.1, 3, 5000  # 잡을 때 알을 함께 얻을 확률 · 동시에 품는 알(가방의 알은 제한 없음) · 부화 걸음 하나당 토큰
 # 주간 과제 (종류, 목표, 한국어, 영어) — 주 번호로 하나를 고른다. 이번 주에 쌓인 횟수로 센다
@@ -388,11 +391,16 @@ def is_legend(n):
 
 def old_pick(old, rng=random, inbag=()):
     """이전 세대 섞기에서 한 종 — 전설·환상은 한 종마다 OLD_LEGEND_EACH(전체는 OLD_LEGEND_CAP 까지), 나머지는 고르게.
+    가방 감점까지 치고도 전설·환상을 합친 확률이 최소치(한 종 OLD_LEGEND_MIN_EACH, 전체 OLD_LEGEND_MIN)보다 낮으면 거기까지 올린다.
     inbag(가방에 있는 종)은 그 몫의 BOXED_WEIGHT — 가방에 없는 종이 10배."""
     legs = sum(1 for n in old if is_legend(n))
     rest = len(old) - legs
     share = min(OLD_LEGEND_CAP, OLD_LEGEND_EACH * legs) if rest else 1
     weights = [(share / legs if is_legend(n) else (1 - share) / rest) * (BOXED_WEIGHT if n in inbag else 1) for n in old]
+    if legs and rest:
+        leg_w, low = sum(w for n, w in zip(old, weights) if is_legend(n)), min(OLD_LEGEND_MIN, OLD_LEGEND_MIN_EACH * legs)
+        up = low / (1 - low) * (sum(weights) - leg_w) / leg_w  # 전설 몫이 딱 low 가 되는 배수 — 1 보다 작으면 이미 넘는다
+        weights = [w * max(1, up) if is_legend(n) else w for n, w in zip(old, weights)]
     return rng.choices(old, weights=weights)[0]
 
 
@@ -5388,14 +5396,15 @@ def selftest():
     dy = daily(dq, '2026-11-19')
     kind, goal = dy['kind'], next(g for k, g, _, _ in DAILY if k == dy['kind'])
     other = next(k for k, *_ in DAILY if k != kind)
+    wq = next(w for w in (f'2026-W{k:02d}' for k in range(1, 53)) if weekly(new_state(), w)['kind'] not in (kind, other))  # 실제 이번 주 과제가 같은 종류면 그 상이 섞였다
     t0, s0 = tickets(dq, 0), dq['super']
-    bump(dq, other, day='2026-11-19')
+    bump(dq, other, key=wq, day='2026-11-19')
     assert dq['daily']['n'] == 0
     for _ in range(goal):
-        bump(dq, kind, day='2026-11-19')
+        bump(dq, kind, key=wq, day='2026-11-19')
     assert dq['daily']['done'] and dq['extra'] == DAILY_PRIZE and tickets(dq, 0) == t0 + DAILY_PRIZE and dq['super'] == s0 + DAILY_SUPER
     assert any(n['kind'] == 'daily' for n in dq['news'])
-    bump(dq, kind, day='2026-11-19')
+    bump(dq, kind, key=wq, day='2026-11-19')
     assert dq['extra'] == DAILY_PRIZE and dq['super'] == s0 + DAILY_SUPER  # 두 번 주지 않는다
     assert daily(dq, '2026-11-20')['n'] == 0 and not dq['daily']['done']  # 다음 날은 새 과제
     assert len({daily(new_state(), f'2026-12-{d:02d}')['kind'] for d in range(1, 29)}) > 1  # 날마다 바뀐다
@@ -5593,20 +5602,23 @@ def selftest():
         assert op and all(gen(n) == 1 for n in op) and 1 in op and 150 in op
         assert {10091, 10169, 10252} <= set(op) and 10233 not in op  # 2세대 종(블레이범)의 폼은 2세대가 지나야
         assert is_legend(10169) and is_legend(150) and not is_legend(10091) and not is_legend(19)  # 가라르 프리져도 전설
-        # 전설 한 종의 몫은 후보 수와 상관없다 — 1세대(전설 1 · 일반 40)에서도 8세대 규모(전설 68 · 일반 461)에서도 약 0.88%
+        # 전설 한 종의 몫 — 8세대 규모(전설 68 · 일반 461)는 약 0.88%, 전설이 적은 초반(전설 1 · 일반 40)은 최소치 5%(2026-12-21 사용자)
         r = random.Random(7)
         small = [146] + [n for n in DEX if gen(n) == 1 and not DEX[n][5]][:40]
         big = [n for n in DEX if gen(n) < 8 and DEX[n][5]][:68] + [n for n in DEX if gen(n) < 8 and not DEX[n][5]][:461]
         hit_small = sum(old_pick(small, r) == 146 for _ in range(40000)) / 40000
         hit_big = sum(old_pick(big, r) == big[0] for _ in range(40000)) / 40000
-        assert 0.006 < hit_small < 0.012 and 0.006 < hit_big < 0.012, (hit_small, hit_big)
+        assert 0.045 < hit_small < 0.055 and 0.006 < hit_big < 0.012, (hit_small, hit_big)
+        g1 = [n for n in DEX if gen(n) == 1 and (DEX[n][5] or n < 40)]  # 1세대 전설 5종 — 가방에 있든 없든 합쳐 25%
+        for bag_ in (set(), set(g1), {n for n in g1 if DEX[n][5]}):
+            assert 0.24 < sum(is_legend(old_pick(g1, r, bag_)) for _ in range(20000)) / 20000 < 0.26, bag_
         assert old_pick([150, 151], r) in (150, 151)  # 전설만 남아도 고른다
         # 가방에 없는 종이 10배 — 블랙큐레무에 큐레무를 써 버린 뒤 화이트큐레무용 한 마리(2026-11-25 사용자)
         pool = [646] + [n for n in DEX if gen(n) < 5 and DEX[n][5]][:8] + [n for n in DEX if gen(n) < 5 and not DEX[n][5]][:65]
         inbag = set(pool) - {646}
         base = sum(old_pick(pool, r, set(pool)) == 646 for _ in range(40000)) / 40000
         up = sum(old_pick(pool, r, inbag) == 646 for _ in range(40000)) / 40000
-        assert 0.006 < base < 0.012 and 0.06 < up < 0.11, (base, up)
+        assert 0.024 < base < 0.032 and 0.12 < up < 0.16, (base, up)  # 전설 9종이 25% 를 나눠 갖고(2.8%), 가방에 없는 큐레무가 그중 10배 몫
         assert sum(old_pick([4, 5, 6], r, {5, 6}) == 4 for _ in range(12000)) / 12000 > 0.75  # 진화시켜 가방에 없는 파이리 10 : 1 : 1
         o2['caught'] += [152, 153, 154]  # 지금 세대(2)에서 계열을 다 잡은 치코리타는 지금 세대 후보에서 빠져도 이쪽으로 만난다
         assert 152 not in wild_pool(o2) and 152 in old_pool(o2) and 155 not in old_pool(o2)  # 진화형은 원래 야생에 없다(wild_ok)
