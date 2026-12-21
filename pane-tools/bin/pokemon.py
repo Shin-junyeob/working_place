@@ -3152,6 +3152,7 @@ def toggle_showcase(st, b):
     return L(f'[{badge_name(b)}] 를 장식했다!', f'Showing [{badge_name(b)}]!')
 
 
+STAGE_ROWS = 5  # 만남 화면들(발견·배틀·볼·결과·세대 개방)의 그림 높이 — 패널 구석에 작게 두고 쓰는데 14줄로 커졌다(2026-12-21 사용자). 큰 패널이어도 그대로
 KEY_HUSH = 0.5  # 발견·결과·축하 화면이 뜬 뒤 키를 받지 않는 시간(초) — 연타로 지나치지 않게(2026-12-21 시안 A, 써 보며 맞춘다)
 
 
@@ -3410,11 +3411,11 @@ def main(scr):
             return w - 1, h - 5
 
         def stage(n, sh, y0, y1, end):
-            """만남·결과의 큰 그림 — y0 ~ y1 줄, end 칸 앞 가운데에. 못 그리면 이름만."""
-            rows_ = max(3, int((y1 - y0) / (SIXEL_SCALE if SIXEL else 1)))
-            a = big_art(art_of({'id': n, 'shiny': sh}), (y0 + y1) // 2, end // 2, rows_, max(6, end - 4))
+            """만남·결과의 그림 — y0 줄부터 STAGE_ROWS 줄(y1 을 넘지 않게), end 칸 앞 가운데에. 못 그리면 이름만."""
+            tall_ = max(2, min(STAGE_ROWS, y1 - y0))
+            a = big_art(art_of({'id': n, 'shiny': sh}), y0 + tall_ // 2, end // 2, max(2, int(tall_ / (SIXEL_SCALE if SIXEL else 1))), max(6, end - 4))
             if not a:
-                put(scr, (y0 + y1) // 2, max(1, (end - memo_w(name(n))) // 2), name(n), gold if sh else curses.A_BOLD)
+                put(scr, y0 + tall_ // 2, max(1, (end - memo_w(name(n))) // 2), name(n), gold if sh else curses.A_BOLD)
             return a
 
         if view == 'main':
@@ -3531,7 +3532,7 @@ def main(scr):
                 y += 1
                 put(scr, y, 1, L(f'볼 {ALPHA_TRIES}번 안에 못 잡으면 도망친다', f'Flees after {ALPHA_TRIES} throws'), curses.A_DIM)
             pm = mon_name(st['box'][st['partner']]) if st['partner'] is not None else ''
-            para(scr, foot - 3, L(f'동료 {pm}{jo(pm, "이", "가")} 싸운다 — 이겨야 볼을 던질 수 있다', f'{pm} will fight — win and you can throw balls'), end if w < 56 else w, curses.A_DIM)
+            para(scr, min(foot - 3, y + 3 + STAGE_ROWS), L(f'동료 {pm}{jo(pm, "이", "가")} 싸운다 — 이기면 볼을 던진다', f'{pm} will fight — win and you can throw balls'), end, curses.A_DIM)
             art = stage(shown(wd), sh, y + 2, foot - 4, end)
             put_steps(scr, h, w, 0)
         elif view == 'wild':  # 볼 고르기 — 왼쪽 그림, 오른쪽 위 [던지기], 그 아래 던질 수 있는 볼과 도망
@@ -3586,8 +3587,8 @@ def main(scr):
             end, foot = primary([L('다시 탐색', 'Explore again'), L(f'{k}회 남음', f'{k} left')] if k > 0 else [L('메인으로', 'Main'), 'Enter'], 'explore' if k > 0 else 'back')
             put(scr, 1, 1, fit(got_now['title'], end - 2), gold if got_now['shiny'] else curses.A_BOLD)
             put(scr, 2, 1, fit(got_now['sub'], end - 2), gold if got_now['shiny'] else 0)
-            lines = [x_ for text in got_now['lines'] + ([msg] if msg else []) for x_ in fold(text, max(10, (w if w >= 56 else end) - 2))]
-            y = max(8, foot - 1 - len(lines))
+            lines = [x_ for text in got_now['lines'] + ([msg] if msg else []) for x_ in fold(text, max(10, end - 2))]
+            y = min(5 + STAGE_ROWS, max(7, foot - 1 - len(lines)))  # 그림 바로 아래
             for j, text in enumerate(lines):
                 put(scr, y + j, 1, text)
             art = stage(got_now['n'], got_now['shiny'], 4, y - 1, end)
@@ -3608,7 +3609,7 @@ def main(scr):
                 put(scr, y + j, 1, a, curses.A_DIM)
                 put(scr, y + j, 10, fit(b, end - 11))
             for j, n in enumerate([n for n in sorted((n for n in DEX if gen(n) == g and wild_ok(n)), key=order_key)][:3]):  # 맨 먼저 나올 셋 — 실루엣만
-                ok_, a = info_pic(scr, art_of(n), 2, 5, 1 + j * ((end - 1) // 3), (end - 1) // 3 - 1, 2 * max(2, y - 6), _pokedata.img_id(n))
+                ok_, a = info_pic(scr, art_of(n), 2, 5, 1 + j * ((end - 1) // 3), (end - 1) // 3 - 1, 2 * max(2, min(STAGE_ROWS, y - 6)), _pokedata.img_id(n))
                 art = join_art(art, a)
             if w >= 56:
                 y = box_button(scr, 6, w - SIDE_W, SIDE_W - 1, L(f'{g}세대 도감', f'Gen {g} dex'), ('dexgen', g), btns, navbtns)
@@ -4073,7 +4074,8 @@ def main(scr):
                 if side == 'foe':
                     put_tags(scr, 3, 1, battle_now.get('tags') or type_tags(BATTLE, n), bw + 2)
                 x0, x1 = (bw + 2, end - 1) if side == 'foe' else (1, bw)
-                y0, rows_ = (1, half - 1) if side == 'foe' else (half + 1, mb - half - 1)
+                rows_ = min(STAGE_ROWS, half - 1, mb - half - 1)
+                y0 = 1 if side == 'foe' else mb - rows_ - 1  # 나는 상태 글 옆, 대사 바로 위
                 a = mon_art(art_of({'id': n, 'shiny': sh}), y0, w, x0, max(1, rows_), x1 - x0, flip=side == 'me') if rows_ >= 2 else None
                 if a:
                     wide = a[5] * (SIXEL_SCALE if a[0] == 'six' else 1)  # Sixel 은 알려 준 칸보다 크게 그려진다
