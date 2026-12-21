@@ -2409,9 +2409,11 @@ def move_geo(btns, focus, key):
     y, x, e = cur[0], cur[1], cur[2]
     if key in (curses.KEY_UP, curses.KEY_DOWN):
         down = key == curses.KEY_DOWN
-        cands = [b for b in btns if (b[0] > y if down else b[0] < y) and b[1] < e and b[2] > x]
-        if not cands and not down and cur[3] in ('explore', 'encounter') and any(b[3] == 'gyms' for b in btns):
-            return 'gyms'  # 맨 위 주 버튼에서 ↑ 는 버튼 열 맨 아래로(2026-12-22 사용자)
+        cands = [b for b in btns if (b[0] > y if down else b[0] < y) and b[1] < e and b[2] > x and b[3] != 'close']  # [닫기]는 q·클릭으로만
+        if not cands:  # 버튼 열은 한 바퀴 돈다 — 주 버튼 ↑ 는 체육관, 체육관 ↓ 는 주 버튼(2026-12-22 사용자)
+            ring = {'explore': 'gyms', 'encounter': 'gyms'} if not down else {'gyms': next((b[3] for b in btns if b[3] in ('explore', 'encounter')), None)}
+            to = ring.get(cur[3])
+            return to if any(b[3] == to for b in btns) else cur[3]
         return min(cands, key=lambda b: (abs(b[0] - y), abs(b[1] - x)))[3] if cands else cur[3]
     right = key == curses.KEY_RIGHT
     cands = [b for b in btns if (b[1] > x if right else b[1] < x) and b[3] != cur[3]]
@@ -5237,7 +5239,9 @@ def selftest():
     assert slot_rows(ts, 0)[-1] is None and slot_rows(ts, 0, L('피카', 'Pika')) == [3] and None not in slot_rows(ts, 5)  # 비우기는 맨 끝, 찾는 중·빈칸엔 없다
     nb = [(8, 1, 10, ('slot', 0), ''), (8, 16, 25, ('slot', 1), ''), (13, 1, 10, ('slot', 3), ''), (3, 48, 61, 'explore', ''), (6, 48, 61, 'dex', '')]
     assert move_geo(nb, ('slot', 1), curses.KEY_RIGHT) == 'dex' and move_geo(nb, 'dex', curses.KEY_LEFT) == ('slot', 1)  # 팀 ↔ 버튼 열
-    assert move_geo(nb + [(20, 48, 61, 'gyms', '')], 'explore', curses.KEY_UP) == 'gyms' and move_geo(nb, 'explore', curses.KEY_UP) == 'explore'
+    nr = nb + [(20, 48, 61, 'gyms', ''), (23, 52, 60, 'close', '')]  # 버튼 열은 닫기를 건너뛰고 한 바퀴
+    assert move_geo(nr, 'explore', curses.KEY_UP) == 'gyms' and move_geo(nr, 'gyms', curses.KEY_DOWN) == 'explore' and move_geo(nr, 'gyms', curses.KEY_UP) == 'dex'
+    assert move_geo(nb, 'explore', curses.KEY_UP) == 'explore'
     assert move_geo(nb, 'dex', curses.KEY_UP) == 'explore' and move_geo(nb, ('slot', 0), curses.KEY_DOWN) == ('slot', 3)  # ↑↓ 는 같은 열
     assert fit('팔데아 켄타로스', 8) == '팔데아…' and fit('피카츄', 8) == '피카츄'
     # 만남 화면 볼 고르기: 처음은 던질 수 있는 가장 싼 볼, 마스터볼은 저절로 안 고른다 · 전설은 하이퍼볼부터 · 레이드는 레이드볼
