@@ -12,7 +12,7 @@
   전설·환상은 프레셔스볼 CHERISH_BALLS 개도 받는다 — 그 만남에서만, 전설·환상에만, 확률 고정 CHERISH_RATE(전설 10% · 환상 5%), 던진 볼 기록엔 안 센다(2026-12-15 사용자).
 - 지금 가방에 있는 종은 다른 종의 1/10 확률로만 나온다(BOXED_WEIGHT — 지금 세대·이전 세대 섞기 모두, 가방에 없는 종이 10배). 나오면 똑같이 잡을 수 있다 — 같은 종이라도 개체값(HP·공·방·특공·특방·스피드
   여섯, 0~15, roll_iv — 목록엔 % 만)이 달라 골라 키운다. 남는 것은 [박사에게] 보내면 급에 따라 몬스터볼 1~5개(dupe_balls) — [정리]는 같은 종 중
-  개체값·경험치가 가장 좋은 것만 남기고 한꺼번에. 동료·팀·이로치·우두머리와 재료로 만든 모습(made — 합체·메가 등)은 보내지 않는다(send_away).
+  개체값·경험치가 가장 좋은 것만 남기고 한꺼번에(교환 [박사에게]의 '중복만', s 두 번). 동료·팀·이로치·우두머리와 재료로 만든 모습(made — 합체·메가 등)은 보내지 않는다(send_away).
 - 물약 병(2026-12-14 사용자 — 전엔 동료 진화 경험치): 토큰이 빈 병에 POTION_MAX 까지 차고 넘친 토큰은 버려진다(potion · 가득 차면 소식 potion_full).
   가방에서 물약 → 진화할 수 있는 포켓몬 아무나 → 그 진화 몫(STAGE_XP — 1→2단계 · 2→3단계)만큼 덜어 진화(use_potion).
 - 야생 배틀·친밀도(2026-12-14 사용자): 풀숲에서 만나면(레이드 보스 빼고) 동료가 일대일 자동 배틀(wild_fight — 야생은 막 잡은 그 종의 레벨·개체값,
@@ -2877,6 +2877,39 @@ def fuse_options(st, i):
     return sorted(out, key=lambda o: o[0] in have)
 
 
+def unsendable(st, i):
+    """가방 i 번째를 박사에게 못 보내는 까닭 — 보낼 수 있으면 ''. send_away 와 같은 규칙."""
+    m = st['box'][i]
+    return L('동료', 'partner') if i == st['partner'] else L('팀', 'team') if i in st.get('team', []) else L('이로치', 'shiny') if m.get('shiny') else \
+        L('우두머리', 'alpha') if m.get('alpha') else L('동행', 'companion') if m.get('companion') else L('만든 모습', 'made') if made(m) else ''
+
+
+def trade_rows(st, dup=False, query=''):
+    """[교환] 박사에게 — [(종, 그 종의 가방 번호들(개체값 높은 것부터), 그중 보낼 수 있는 번호들)], 도감 순.
+    dup 이면 중복 정리로 보낼 것이 있는 종만이고 셋째 칸은 정리로 갈 것(2026-12-22 사용자 — 박사에게와 중복 정리를 한 화면으로)."""
+    q, by, go = query.strip().lower(), {}, set(tidy_targets(st)) if dup else None
+    for i, m in enumerate(st['box']):
+        by.setdefault(m['id'], []).append(i)
+    out = []
+    for n in sorted(by, key=lambda n: (sp(n), n)):
+        if q and q not in name(n).lower() and q not in f'{sp(n):04d}':
+            continue
+        send = [i for i in by[n] if (i in go if dup else not unsendable(st, i))]
+        if send:
+            out.append((n, sorted(by[n], key=lambda i: (-sum(iv_of(st['box'][i])), -box_level(st['box'][i]), i)), send))
+    return out
+
+
+def grid_step(i, n, cols, key, step=1, page=1):
+    """칸 목록(한 줄 cols 칸)에서 커서 이동 — 맨 윗줄에서 ↑ 면 None(탭으로 올라간다), 휠·PgUp 은 끝에서 멈춘다."""
+    if key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+        return max(0, min(n - 1, i + (1 if key == curses.KEY_RIGHT else -1)))
+    if key == curses.KEY_UP and step == 1 and i < cols:
+        return None
+    d = {curses.KEY_UP: -step, curses.KEY_DOWN: step, curses.KEY_PPAGE: -page, curses.KEY_NPAGE: page}[key] * cols
+    return i + d if 0 <= i + d < n else i % cols if d < 0 else n - 1 if i // cols < (n - 1) // cols else i
+
+
 def made(m):
     """재료를 써서 만든 모습(합체·메가 등)인가 — 되돌릴 수 없으니 박사에게도, [정리]로도 보내지 않는다."""
     return m['id'] in FUSIONS or m['id'] in SPECIALS
@@ -2900,6 +2933,12 @@ def send_away(st, idxs):
 def tidy_key(st, i):
     """중복 정리에서 x 로 뺀 포켓몬을 알아보는 열쇠 — 키를 누를 때마다 저장 파일을 다시 읽어 객체가 바뀌므로, 가방 번호와 내용으로."""
     return i, json.dumps(st['box'][i], sort_keys=True)
+
+
+def skip_after(st, skip):
+    """보낸 뒤의 뺀 표시 — 가방 번호가 당겨졌으니 내용으로 다시 찾는다. 비웠더니 s 를 더 누르면 빼 둔 포켓몬까지 갔다(2026-12-22)."""
+    kept = {k[1] for k in skip}
+    return {key for i in range(len(st['box'])) if (key := tidy_key(st, i))[1] in kept} if kept else set()
 
 
 def tidy_targets(st):
@@ -3503,10 +3542,11 @@ def main(scr):
     mon_i, naming = None, None  # 포켓몬 상세 화면의 가방 번호 · 이름 짓는 중이면 입력 중인 글(아니면 None)
     searching = False  # 이름 찾기 입력 중인가 — F 로 켜고 Enter(검색어 유지)·Esc(지움)로 끈다(2026-11-05 사용자)
     gcol, gsub, gtop = 0, 0, 0  # 체육관 화면: 커서가 있는 열(0 왼쪽 · 1 오른쪽) · 오른쪽에서 고른 줄 · 오른쪽 맨 위 줄
-    tm, tcol = 0, 0  # 교환 화면: 왼쪽에서 고른 일(0 박사에게 · 1 중복 정리 · 2 볼 바꾸기) · 커서가 있는 열 — 오른쪽 줄은 sel·top
+    tm, tcol = 0, 1  # 교환 화면: 탭(0 박사에게 · 1 볼 바꾸기 · 2 포인트 교환) · 커서 자리(0 탭 · 1 종 칸이나 목록 · 2 낱마리) — 줄은 sel·top
+    tdup, tsp = False, None  # 박사에게: 중복만(Tab) · 낱마리를 보고 있는 종
     tidy_skip = set()  # 중복 정리에서 x 로 뺀 포켓몬(tidy_key) — 교환 화면에 있는 동안만, 보내면 비운다(2026-11-10 사용자)
     bcat, bcol = 0, 0  # 훈장 화면: 왼쪽에서 고른 분류 · 커서가 있는 열 — 오른쪽 줄은 sel·top
-    order, bag_sort = [], _lang.get('bag_sort', 0) % len(SORTS)  # 교환: 보이는 순서(가방 번호들) · 정렬  # confirm: 한 번 더 누르면 보낼 것  # 고른 체육관 · 추천 (체육관, 팀, 승률) · 배틀 재생 · 승률 캐시
+    # confirm: 한 번 더 누르면 보낼 것  # 고른 체육관 · 추천 (체육관, 팀, 승률) · 배틀 재생 · 승률 캐시
     focus = None  # 고른 버튼(act) — 방향키로 옮기고 Enter 로 누른다. 단축키는 q(닫기)만 남겼다(2026-10-21)
     BATTLE = _battle.load()  # 체육관을 처음 열 때 없으면 받는다
     TYPES.update(BATTLE['types'] if BATTLE else {})  # 서식지 — 타입 자료가 없으면 거르지 않는다
@@ -3620,7 +3660,7 @@ def main(scr):
             navbtns.append((y, x, end, act, text))
             return end + (1 if tight else 2)
 
-        def list_foot(n, note, lines, label, hint):
+        def list_foot(n, note, lines, label, hint, extra=None):
             """목록 화면(도감·가방·훈장)의 맨 아래 네 줄 — 요약과 위치 / 고른 것 / 누르면 생기는 일(또는 방금 한 일) / [Enter 가 하는 일] [돌아가기].
             어느 목록이든 같은 줄에서 읽는다(2026-12-22 시안 A)."""
             put(scr, h - 4, 1, '─' * (w - 2), curses.A_DIM)
@@ -3631,6 +3671,8 @@ def main(scr):
             for j, (text, attr) in enumerate([*lines[:1], (msg, curses.A_BOLD)] if msg else lines[:2]):
                 put(scr, h - 3 + (j if lines else 1), 1, fit(text, w - 2), attr)
             x = button(h - 1, 1, label, 'enter') if label else 1
+            if extra:  # 둘째 버튼 (글, act)
+                x = button(h - 1, x, *extra)
             x = button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
             if x + memo_w(hint) < w:
                 put(scr, h - 1, x, hint, curses.A_DIM)
@@ -4428,86 +4470,126 @@ def main(scr):
             x = button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
             if chg_from == 'use' and ukey == 'cap':
                 put(scr, h - 1, x, L('↑↓ 능력치 · ←→ 개수', '↑↓ stat · ←→ how many'), curses.A_DIM)
-        elif view == 'trade':  # 2026-11-05 사용자: 체육관처럼 두 열 — 왼쪽 박사에게 · 중복 정리 · 볼 바꾸기, 오른쪽에 그 내용
-            order = bag_order(st, None, bag_sort)  # 박사에게 쪽의 보이는 순서(가방 번호들) — 고른 줄로 가방 번호를 찾는다
-            tidy_all = tidy_targets(st)
-            tidy = [i for i in tidy_all if tidy_key(st, i) not in tidy_skip]  # x 로 뺀 것은 남긴다
-            lw = max(12, min(16, w // 4))  # 왼쪽 메뉴는 짧다 — 오른쪽 이름 자리를 넓게
-            rx = lw + 2
-            rw = w - rx - 1
-            body = h - 4
-            put(scr, 1, 1, msg or (
-                L(f'↑↓ 고르기 · Tab 정렬 {SORTS[bag_sort][0]} · Enter 두 번 보내기 · ← q 돌아가기', f'↑↓ pick · Tab sort {SORTS[bag_sort][1]} · Enter twice to send · ← q back') if tcol and tm == 0 else
-                L('↑↓ 고르기 · Enter 바꾸기 · ← q 돌아가기', '↑↓ pick · Enter swap · ← q back') if tcol and tm in (2, 3) else
-                L('↑↓ 고르기 · x 빼기/넣기 · Enter 두 번 보내기 · ← q 돌아가기', '↑↓ pick · x keep/send · Enter twice to send · ← q back') if tcol and tm == 1 else
-                L('↑↓ 고르기 · → 안으로 · Enter · q 돌아가기', '↑↓ pick · → into it · Enter · q back')), curses.A_DIM)
-            menu = [L('박사에게', 'Professor'), L(f'중복 정리 {len(tidy)}', f'Tidy {len(tidy)}'), L('볼 바꾸기', 'Swap balls'), L('포인트 교환', 'Points')]
-            for k, label in enumerate(menu):
-                cur = k == tm
-                text = ('▶ ' if cur else '  ') + fit(label, lw - 3)
-                put(scr, 2 + k, 1, text.ljust(lw) if cur and not tcol else text, (curses.A_REVERSE if not tcol else curses.A_BOLD) if cur else 0)
-                btns.append((2 + k, 1, lw, ('tradeleft', k)))
-            if tm == 0:  # 가방 전체 — 한 마리씩 박사에게(동료·팀·이로치·우두머리·만든 모습은 못 보낸다)
-                rows = [(i, ('♥' if i == st['partner'] else '⚔' if i in st.get('team', []) else ' ') + ('✨' if m.get('shiny') else '') + ('◆' if m.get('alpha') else '')
-                         + bag_text(m, rw - 3)) for i, m in ((i, st['box'][i]) for i in order)]
-                sel = max(0, min(sel, len(rows) - 1))
-                sel_n = len(rows)
-                top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
-                for k, (i, text) in enumerate(rows[top:top + body]):
-                    cur = tcol and top + k == sel
-                    attr = (curses.A_BOLD if i == st['partner'] else 0) | (gold if st['box'][i].get('shiny') else 0) | (curses.A_REVERSE if cur else 0)
-                    put(scr, 2 + k, rx, fit(text, rw).ljust(rw) if cur else fit(text, rw), attr)
-                    btns.append((2 + k, rx, w - 1, ('trrow', top + k)))
+        elif view == 'trade':  # 위쪽 탭 셋(박사에게 · 볼 바꾸기 · 포인트 교환). 박사에게는 종 칸 + 고른 종의 낱마리(2026-12-22 사용자, 시안 C)
+            wide, body, x = w >= 56, max(1, h - 7), 1
+            for k, label in enumerate((L('박사에게', 'Professor'), L('볼 바꾸기', 'Swap balls'), L('포인트 교환', 'Points'))):
+                text = f'[{label}]' if k == tm else f' {label} '
+                end = put(scr, 1, x, text, (curses.A_BOLD | (curses.A_REVERSE if not tcol else 0)) if k == tm else curses.A_DIM)
+                btns.append((1, x, end, ('tradeleft', k)))
+                x = end + 1
+            mark = lambda cur: '▶ ' if cur else '  '  # noqa: E731
+            if tm == 0:
+                rows = trade_rows(st, tdup, query)
+                skip = {i for _, _, go in rows for i in go if tidy_skip and tidy_key(st, i) in tidy_skip} if tdup else set()
+                goes = [i for _, _, go in rows for i in go if i not in skip]
+                balls = sum(dupe_balls(st['box'][i]['id']) for i in goes)
+                at = next((k for k, r in enumerate(rows) if r[0] == tsp), None) if tcol == 2 else sel
+                if tcol == 2 and at is None:  # 고르던 종이 사라졌다(다 보냈거나 다른 창에서)
+                    tcol, at, sel = 1, 0, 0
+                at = max(0, min(at, len(rows) - 1))
+                head = L(f'{len(goes)}마리 · {len(rows)}종', f'{len(goes)} · {len(rows)} species')
+                if searching:
+                    put(scr, 2, 1, L(f'찾기: {query}▏ · Enter 확정 · Esc 지우기', f'find: {query}▏ · Enter keep · Esc clear'), curses.A_BOLD)
+                else:
+                    put(scr, 2, 1, head + (f' · "{query}"' if query else ''), curses.A_DIM)
+                    tab = L(' 모두 [중복만] Tab', ' all [duplicates] Tab') if tdup else L('[모두] 중복만  Tab', '[all] duplicates  Tab')
+                    put(scr, 2, w - 1 - memo_w(tab), tab, curses.A_BOLD if tdup else curses.A_DIM)
+                    btns.append((2, w - 1 - memo_w(tab), w - 1, 'trdup'))
+                cols, gr = 3 if wide else 2, body // 2 + 1
+                cw_, n_rows = (w - 2) // cols, (len(rows) + cols - 1) // cols
+                gtop = max(0, min(max(gtop, at // cols - gr + 1), at // cols, n_rows - gr))
+                for k, (n, ids, go) in enumerate(rows[gtop * cols:(gtop + gr) * cols], gtop * cols):
+                    left = [i for i in go if i not in skip]
+                    cur = k == at
+                    text = ('● ' if cur and tcol == 2 else mark(cur and tcol == 1)) + cell(name(n), cw_ - 9) + cell(('✕' if not left else f'-{len(left)}') if tdup else f'×{len(ids)}', 5, True)
+                    y_, x_ = 3 + k // cols - gtop, 1 + k % cols * cw_
+                    put(scr, y_, x_, text, curses.A_REVERSE if cur and tcol == 1 else curses.A_BOLD if cur else curses.A_DIM if not left else 0)
+                    btns.append((y_, x_, x_ + cw_ - 1, ('trsp', k)))
                 if not rows:
-                    put(scr, 2, rx, L('아직 잡은 포켓몬이 없다.', 'No Pokémon caught yet.'), curses.A_DIM)
-                elif tcol:
-                    put(scr, h - 2, rx, fit(iv_text(st['box'][rows[sel][0]]), rw), curses.A_DIM)
-            elif tm == 1:  # 보낼 것 미리보기 — 같은 종이 둘 이상이면 개체값·배틀 경험치·진화 경험치가 가장 좋은 것만 남긴다
-                kept = len(tidy_all) - len(tidy)
-                y = para(scr, 2, L(f'같은 종 중 가장 좋은 것만 남기고 {len(tidy)}마리를 보낸다' + (f'(뺀 것 {kept})' if kept else '') + ' — → 로 목록 · x 빼기 · Enter 두 번',
-                                   f'Keeps the best of each species and sends {len(tidy)}' + (f' ({kept} kept)' if kept else '') + ' — → list · x keep · Enter twice') if tidy_all else
-                         L('정리할 것이 없다 — 같은 종이 둘 이상일 때 가장 좋은 것만 남긴다.', 'Nothing to tidy — only duplicates are sent.'), rw + rx, curses.A_DIM, rx)
-                room = max(1, h - 2 - y)
-                sel = max(0, min(sel, len(tidy_all) - 1))
-                sel_n = len(tidy_all)
-                top = max(0, min(min(max(top, sel - room + 1), sel), max(0, len(tidy_all) - room)))
-                for k, i in enumerate(tidy_all[top:top + room]):
-                    skip = tidy_key(st, i) in tidy_skip
-                    cur = tcol and top + k == sel
-                    text = fit(('✕ ' if skip else '  ') + bag_text(st['box'][i], rw - 9) + (L('  남김', '  keep') if skip else ''), rw)
-                    put(scr, y + k, rx, text.ljust(rw) if cur else text, (curses.A_REVERSE if cur else 0) | (curses.A_DIM if skip else 0))
-                    btns.append((y + k, rx, w - 1, ('trrow', top + k)))
-            elif tm == 3:  # 포인트 교환 — 모습 레이드 포인트(+ 타워 BP) FORM_PRICE → 그 모습 아이템(2026-11-12 사용자)
-                rows = form_rows(st)
-                # 교환 값은 RP(모습 레이드 포인트) — BP(배틀 타워)는 모자란 만큼만 채운다(2026-11-12 사용자: 'BP 100점에 1개'로 읽혔다)
-                y_ = para(scr, 2, L(f'RP(레이드 포인트) {FORM_PRICE}으로 그 모습 아이템 1개. 모자란 RP 는 BP(배틀 타워)로 채운다 · 가진 BP {st.get("bp", 0)}',
-                                    f'{FORM_PRICE} RP (raid points) buys that form\'s item; Battle Tower BP fills any gap · BP {st.get("bp", 0)}'), rw + rx, curses.A_DIM, rx)
-                lb = max(1, body - (y_ - 2))  # 설명 아래 남은 줄
-                sel = max(0, min(sel, len(rows) - 1))
-                sel_n = len(rows)
-                top = max(0, min(min(max(top, sel - lb + 1), sel), len(rows) - lb))
-                for k, p in enumerate(rows[top:top + lb]):
-                    cur = tcol and top + k == sel
-                    pts, key = st['rpts'][str(p)], f'stone:{p}'
-                    text = fit(f'RP {pts:>3} ' + L(f'{name(p)} · 가진 {st.get("items", {}).get(key, 0)}', f'{name(p)} · have {st.get("items", {}).get(key, 0)}'), rw)
-                    put(scr, y_ + k, rx, text.ljust(rw) if cur else text, (curses.A_REVERSE if cur else 0) | (0 if pts + st.get('bp', 0) >= FORM_PRICE else curses.A_DIM))
-                    btns.append((y_ + k, rx, w - 1, ('fexch', top + k)))
-                if not rows:
-                    para(scr, y_, L('RP 가 없다 — 체육관 [레이드]의 메가진화·거다이맥스·다른 모습에서 모은다.',
-                                   'No RP yet — earn it in the Mega, Gigantamax and Form raids under [Raids] at the gyms.'), rw + rx, curses.A_DIM, rx)
-            else:  # 볼 바꾸기 — 한 단계 위 볼로
-                sel = max(0, min(sel, len(TRADES) - 1))
-                sel_n = len(TRADES)
+                    put(scr, 3, 1, L(f'"{query}" — 찾는 포켓몬이 없다', f'"{query}" — no match') if query else
+                        L('정리할 것이 없다 — 같은 종이 둘 이상이면 여기 모인다', 'Nothing to tidy — duplicates gather here') if tdup else L('보낼 포켓몬이 없다', 'No Pokémon to send'), curses.A_DIM)
+                    sel_n = 0
+                    list_foot(0, '', [], None, '')
+                else:
+                    n, ids, go = rows[at]
+                    y_, mr = 3 + gr, body - gr - 1
+                    put(scr, y_, 1, '─' * (w - 2), curses.A_DIM)
+                    more = L(f' ▼ {n_rows - gtop - gr}줄 더', f' ▼ {n_rows - gtop - gr} more') if n_rows > gtop + gr else ''
+                    put(scr, y_, 1, L(f'{name(n)} {len(ids)}마리 ', f'{name(n)} ×{len(ids)} '), curses.A_BOLD)
+                    put(scr, y_, w - 1 - memo_w(more), more, curses.A_DIM)
+                    if tcol == 2:
+                        sel = max(0, min(sel, len(ids) - 1))
+                    else:
+                        sel = at
+                    sel_n = len(ids) if tcol == 2 else len(rows)
+                    mtop = max(0, min(sel - mr // 2, len(ids) - mr)) if tcol == 2 else 0
+                    for k, i in enumerate(ids[mtop:mtop + mr], mtop):
+                        m, cur = st['box'][i], tcol == 2 and k == sel
+                        why, ball = unsendable(st, i), L(f'볼 +{dupe_balls(n)}', f'+{dupe_balls(n)} ball')
+                        state = (L('✕ 뺌', '✕ keep') if i in skip else L(f'보냄 {ball}', f'send {ball}') if i in go else why or L('남김', 'stays')) if tdup else why or ball
+                        ivs = iv_text(m).split(' (')[0]
+                        text = mark(cur) + cell(f'Lv{box_level(m)}', 6) + cell(f'{iv_pct(m)}%', 4, True) + '  ' + (cell(ivs, w - 29) if wide else cell('', w - 29)) + cell(state, 13, True)
+                        put(scr, y_ + 1 + k - mtop, 1, text, (curses.A_REVERSE if cur else 0) | (gold if m.get('shiny') else 0) | (0 if i in go and i not in skip else curses.A_DIM))
+                        btns.append((y_ + 1 + k - mtop, 1, w - 1, ('trrow', k)))
+                    if tcol == 2:
+                        i = ids[sel]
+                        m, why, left = st['box'][i], unsendable(st, i), len(ids) - 1
+                        lines = [(f'{mon_name(m)} Lv{box_level(m)} · {iv_text(m).removesuffix(" ★")}', 0),
+                                 (L(f'박사에게 보내지 않는다 — {why}', f'never sent — {why}') if why else
+                                  (L('빼 두었다 — 정리에서 남는다', 'kept — tidy leaves it') if i in skip else L('정리하면 보낸다 — Enter 로 뺀다', 'tidy sends it — Enter to keep') if i in go else L('가장 좋은 것이라 남는다', 'the best one — it stays')) if tdup else
+                                  L(f'보내면 몬스터볼 +{dupe_balls(n)} · ' + (f'{left}마리 남는다' if left else '하나도 안 남는다'), f'+{dupe_balls(n)} Poké Balls · ' + (f'{left} left' if left else 'none left')), curses.A_DIM if why or left or tdup else curses.A_BOLD)]
+                        label = None if why or tdup and i not in go else (L('다시 넣기 Enter', 'send it Enter') if i in skip else L('빼기 Enter', 'keep Enter')) if tdup else \
+                            L('정말 보내기 Enter', 'really send Enter') if confirm and confirm[0] == 'send' else L('보내기 Enter 두 번', 'send Enter ×2')
+                        list_foot(len(ids), '', lines, label, L('← 종 고르기', '← species'))
+                    else:
+                        left, stay = [i for i in go if i not in skip], [i for i in ids if i not in go or i in skip]
+                        best = '·'.join(f'{iv_pct(st["box"][i])}%' for i in stay[:3]) + ('…' if len(stay) > 3 else '')
+                        lines = [(L(f'{name(n)} {len(ids)}마리 중 {len(left)}마리를 보낸다 · 남는 것 {best}', f'{name(n)}: sends {len(left)} of {len(ids)} · stays {best}'), 0),
+                                 (L(f'모두 {len(goes)}마리 → 몬스터볼 +{balls}', f'{len(goes)} in all → +{balls} Poké Balls') + (L(f' · 뺀 것 {len(skip)}', f' · {len(skip)} kept') if skip else ''), curses.A_DIM)] if tdup else \
+                            [(L(f'{name(n)} · 보낼 수 있는 것 {len(go)}마리', f'{name(n)} · {len(go)} can be sent') + (L(f' · 못 보내는 것 {len(ids) - len(go)}', f' · {len(ids) - len(go)} protected') if len(ids) > len(go) else ''), 0),
+                             (L(f'한 마리에 몬스터볼 +{dupe_balls(n)}', f'+{dupe_balls(n)} Poké Balls each'), curses.A_DIM)]
+                        sure = confirm and confirm[0] == 'sendall'
+                        list_foot(len(rows), '', lines, L('고르기 Enter', 'pick Enter'), L('x 종 빼기', 'x keep species') if tdup else L('F 찾기', 'F find'),
+                                  ((L('정말 보내기 s', 'really send s') if sure else L(f'{len(goes)}마리 보내기 s', f'send {len(goes)} s')), 'sendall') if tdup and goes else None)
+            elif tm == 1:  # 볼 바꾸기 — 한 단계 위 볼로
+                bn = lambda kind: 'BP' if kind == 'bp' else L(ball_name(kind, 1)[0].rsplit(' ', 1)[0], ball_name(kind, 1)[1].split(' ', 1)[1])  # noqa: E731
+                put(scr, 2, 3, cell(L('내는 것', 'give'), 15) + cell(L('받는 것', 'get'), 14) + L('상태', 'status'), curses.A_DIM)
+                sel, sel_n = max(0, min(sel, len(TRADES) - 1)), len(TRADES)
                 for k, (src, dst, cost) in enumerate(TRADES):
-                    cur, lk = tcol and k == sel, trade_lock(st, k)
-                    text = fit(L(f'{ball_name(src, cost)[0]} → {ball_name(dst, 1)[0]} · ', f'{ball_name(src, cost)[1]} → {ball_name(dst, 1)[1]} · ') +
-                               (L(f'잠김 {lk[2]}/{lk[1]}', f'locked {lk[2]}/{lk[1]}') if lk else
-                                L(f'가진 {st.get(src, 0)}{"" if src == "bp" else "개"}', f'have {st.get(src, 0)}')), rw)
-                    btns.append((2 + k, rx, w - 1, ('swap', k)))
-                    put(scr, 2 + k, rx, text.ljust(rw) if cur else text, (curses.A_REVERSE if cur else 0) | (curses.A_DIM if lk else 0))
-                para(scr, 3 + len(TRADES), L(f'지금: 몬스터볼 {st["balls"]} · 슈퍼볼 {st["super"]} · 하이퍼볼 {st["hyper"]} · 마스터볼 {st["master"]} · BP {st.get("bp", 0)}',
-                                             f'Now: Poké {st["balls"]} · Great {st["super"]} · Ultra {st["hyper"]} · Master {st["master"]} · BP {st.get("bp", 0)}'), rw + rx, curses.A_DIM, rx)
-            button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
+                    cur, lk, hv = tcol and k == sel, trade_lock(st, k), st.get(src, 0)
+                    state = L(f'{bn(lk[0])} 던짐 {lk[2]}/{lk[1]}', f'{bn(lk[0])} thrown {lk[2]}/{lk[1]}') if lk else L(f'{cost - hv} 모자람', f'{cost - hv} short') if hv < cost else \
+                        L(f'가진 {hv} · {hv // cost}번', f'have {hv} · {hv // cost}×')
+                    put(scr, 3 + k, 1, cell(mark(cur) + cell(f'{bn(src)} {cost}', 12) + '→  ' + cell(f'{bn(dst)} 1', 14) + state, w - 2), (curses.A_REVERSE if cur else 0) | (curses.A_DIM if lk or hv < cost else 0))
+                    btns.append((3 + k, 1, w - 1, ('swap', k)))
+                para(scr, 4 + len(TRADES), L(f'지금 몬스터 {st["balls"]} · 슈퍼 {st["super"]} · 하이퍼 {st["hyper"]} · 마스터 {st["master"]} · BP {st.get("bp", 0)}',
+                                             f'Now Poké {st["balls"]} · Great {st["super"]} · Ultra {st["hyper"]} · Master {st["master"]} · BP {st.get("bp", 0)}'), w, curses.A_DIM)
+                src, dst, cost = TRADES[sel]
+                can = not trade_lock(st, sel) and st.get(src, 0) >= cost
+                list_foot(len(TRADES), '', [(L(f'{bn(src)} {cost} → {bn(dst)} 1', f'{cost} {bn(src)} → 1 {bn(dst)}'), 0),
+                                           (f'{bn(src)} {st.get(src, 0)} → {st.get(src, 0) - cost} · {bn(dst)} {st[dst]} → {st[dst] + 1}' if can else '', curses.A_DIM)],
+                          L('바꾸기 Enter', 'swap Enter') if can else None, L('←→ 탭', '←→ tab'))
+            else:  # 포인트 교환 — 모습 레이드 포인트(+ 타워 BP) FORM_PRICE → 그 모습 아이템(2026-11-12 사용자). BP 는 모자란 만큼만 채운다
+                rows, bp = form_rows(st), st.get('bp', 0)
+                put(scr, 2, 3, cell(L('모습', 'form'), 24) + cell('RP', 5, True) + cell(L('가진 것', 'have'), 9, True), curses.A_DIM)
+                sel, sel_n = max(0, min(sel, len(rows) - 1)), len(rows)
+                top = max(0, min(max(top, sel - body + 1), sel, len(rows) - body))
+                for k, p in enumerate(rows[top:top + body], top):
+                    cur, pts = tcol and k == sel, st['rpts'][str(p)]
+                    put(scr, 3 + k - top, 1, cell(mark(cur) + cell(name(p), 24) + cell(str(pts), 5, True) + cell(str(st.get('items', {}).get(f'stone:{p}', 0)), 9, True), w - 2),
+                        (curses.A_REVERSE if cur else 0) | (0 if pts + bp >= FORM_PRICE else curses.A_DIM))
+                    btns.append((3 + k - top, 1, w - 1, ('fexch', k)))
+                if not rows:
+                    para(scr, 3, L('RP 가 없다 — 체육관 [레이드]의 메가진화·거다이맥스·다른 모습에서 모은다.',
+                                   'No RP yet — earn it in the Mega, Gigantamax and Form raids under [Raids] at the gyms.'), w, curses.A_DIM)
+                    list_foot(0, '', [], None, L('←→ 탭', '←→ tab'))
+                else:
+                    pts = st['rpts'][str(rows[sel])]
+                    use = min(pts, FORM_PRICE)
+                    can = pts + bp >= FORM_PRICE
+                    list_foot(len(rows), '', [(L(f'{item_name(f"stone:{rows[sel]}")} 1개 — RP {FORM_PRICE}', f'{item_name(f"stone:{rows[sel]}")} — {FORM_PRICE} RP'), 0),
+                                              ((L(f'RP {use}', f'{use} RP') + (L(f' + 모자란 만큼 BP {FORM_PRICE - use}', f' + {FORM_PRICE - use} BP to fill') if use < FORM_PRICE else '')) if can else
+                                               L(f'{FORM_PRICE - pts - bp} 모자란다 — RP {pts} · BP {bp}', f'{FORM_PRICE - pts - bp} short — RP {pts} · BP {bp}'), curses.A_DIM)],
+                              L('받기 Enter', 'get Enter') if can else None, L('←→ 탭', '←→ tab'))
         else:  # 도감 — 전체 · 세대 · 리전폼 · 특수 모습이 모두 같은 표(2026-12-22 시안 A)
             og, pages = opened_gen(st), dex_pages(st)
             dg = dg if dg in pages else 0
@@ -4567,7 +4649,7 @@ def main(scr):
         elif focus not in acts:  # 처음이거나 그 버튼이 사라졌으면 — 메인은 풀숲 탐색, 그 밖엔 돌아가기·닫기가 아닌 첫 버튼
             focus = next(a for a in ('encounter', 'explore') if a in acts) if view in ('main', 'got', 'opened') and {'encounter', 'explore'} & set(acts) else next((a for a in acts if a not in ('back', 'close')), acts[0] if acts else None)
         for by, bx, _, a, text in navbtns:
-            if a == focus and view not in ('gyms', 'trade', 'info') and not (view in ('dex', 'badges') and a == 'back'):  # 체육관·교환·훈장은 키가 두 열 목록을 움직이니 아래 버튼은 고른 것처럼 보이지 않게(마우스로만)
+            if a == focus and view not in ('gyms', 'info') and not (view in ('dex', 'badges', 'trade') and (a != 'enter' or view == 'trade' and not tcol)):  # 체육관·교환·훈장은 키가 두 열 목록을 움직이니 아래 버튼은 고른 것처럼 보이지 않게(마우스로만)
                 for j, line in enumerate(text if isinstance(text, list) else [text]):  # 상자 버튼은 글 줄마다
                     put(scr, by + j, bx, line, curses.A_BOLD | curses.A_REVERSE)
         if _gfx._six['key'] is not None and (not art or art[0] != 'six' or _gfx._six['key'] != art[3]):
@@ -4670,7 +4752,7 @@ def main(scr):
             act, key = 'trainer', -1
         elif view == 'main' and key in (ord('h'), ord('H'), ord('g'), ord('G')):  # 서식지(2026-11-10 사용자) · 탐색할 세대(2026-12-21 사용자)
             act, key = 'habitat' if key in (ord('h'), ord('H')) else 'hunt', -1
-        elif view in ('slotpick', 'use', 'dex') and searching:  # 찾는 중 — 글자는 검색어로, 방향키는 그대로 줄 이동
+        elif view in ('slotpick', 'use', 'dex', 'trade') and searching:  # 찾는 중 — 글자는 검색어로, 방향키는 그대로 줄 이동
             if key == 27:  # Esc — 검색어를 지우고 찾기 끝
                 query, searching, sel, top, act, key = '', False, 0, 0, None, -1
             elif key in (ord('\n'), ord('\r'), curses.KEY_ENTER):  # Enter — 검색어는 두고 찾기 끝(넣기는 다음 Enter)
@@ -4728,34 +4810,52 @@ def main(scr):
                 else:
                     act = ('pin', ids[max(0, min(sel, len(ids) - 1))]) if ids else None
                 key = -1
-        if view == 'trade':  # 두 열 — ←→ 열 · 왼쪽 ↑↓ 는 일 고르기 · 오른쪽 ↑↓ 는 목록(lists) · q·Esc 는 오른쪽이면 왼쪽으로
-            if key == curses.KEY_RIGHT:
-                if not tcol and (tm != 1 or tidy_targets(st)):  # 중복 정리도 목록 안으로 — x 로 뺄 것을 고른다(2026-11-10 사용자)
-                    tcol, sel, top, confirm = 1, 0, 0, None
-                key = -1
-            elif key in (ord('x'), ord('X')) and tm == 1 and tcol:  # 이 포켓몬은 보내지 않고 남긴다(다시 누르면 다시 보낸다)
-                ta = tidy_targets(st)
-                if ta:
-                    kk = tidy_key(st, ta[max(0, min(sel, len(ta) - 1))])
-                    tidy_skip ^= {kk}
-                confirm, msg, key = None, '', -1
-            elif key == curses.KEY_LEFT:
-                tcol, confirm, msg, key = 0, None, '', -1
-            elif not tcol and key in (curses.KEY_UP, curses.KEY_DOWN):
-                tm, sel, top, confirm, msg = list_step(tm, 4, key, step), 0, 0, None, ''
-                key = -1
-            elif key in (ord('q'), 27) and tcol:
-                tcol, act, confirm, msg, key = 0, None, None, '', -1
-            elif key in (ord('\n'), ord('\r'), curses.KEY_ENTER):
-                if not tcol:  # 왼쪽 메뉴의 Enter 는 안으로 들어가기만 — 중복 정리가 목록을 안 보고 두 번에 수백 마리를 보냈다(2026-12-22)
-                    tcol, sel, top, act, confirm = int(tm != 1 or bool(tidy_targets(st))), 0, 0, None, None
-                elif tm == 1:
-                    act = 'tidy'
-                else:
-                    act = 'send' if tm == 0 else ('fexch', sel) if tm == 3 else ('swap', max(0, min(sel, len(TRADES) - 1)))
-                key = -1
-            elif key == 9 and tm == 0:  # Tab — 박사에게 목록 정렬
-                act = 'sort'
+        if view == 'trade' and not searching and key != curses.KEY_MOUSE:  # tcol 0 탭 줄 · 1 종 칸(또는 목록) · 2 고른 종의 낱마리(tsp)
+            rows = trade_rows(st, tdup, query) if tm == 0 else TRADES if tm == 1 else form_rows(st)
+            go, arrow, k0 = key in (ord('\n'), ord('\r'), curses.KEY_ENTER), key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE), key
+            one = next((r for r in rows if r[0] == tsp), None) if tm == 0 and tcol == 2 else None
+            if tcol == 0 or tm and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                if key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                    tm, sel, top, gtop, key = (tm + (1 if key == curses.KEY_RIGHT else -1)) % 3, 0, 0, 0, -1
+                elif go or key == curses.KEY_DOWN:
+                    tcol, sel, key = 1, 0, -1
+                elif arrow:
+                    key = -1
+            elif tm:
+                if key == curses.KEY_UP and step == 1 and sel == 0:
+                    tcol, key = 0, -1
+                elif go:
+                    act, key = ('fexch' if tm == 2 else 'swap', sel), -1
+            elif key in (ord('f'), ord('F')):
+                tcol, searching, act, key = 1, True, None, -1
+            elif key == 9:
+                act, key = 'trdup', -1
+            elif key in (ord('s'), ord('S')) and tdup:  # 한꺼번에 보내기는 Enter 가 아니라 s 두 번 — Enter 연타로 수백 마리가 가지 않게
+                act, key = 'sendall', -1
+            elif tcol == 1 and rows:
+                sel = max(0, min(sel, len(rows) - 1))
+                if arrow or key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                    to = grid_step(sel, len(rows), 3 if w >= 56 else 2, key, step, (h - 7) // 2 + 1)
+                    tcol, sel, key = (0, sel, -1) if to is None else (1, to, -1)
+                elif go:  # 들어가면 — 모두: 보낼 수 있는 것 중 개체값이 가장 낮은 줄, 중복만: 맨 위
+                    n, ids, can = rows[sel]
+                    tcol, tsp, key = 2, n, -1
+                    sel = 0 if tdup else max(k for k, i in enumerate(ids) if i in can)
+                elif key in (ord('x'), ord('X')) and tdup:  # 그 종을 통째로 — 하나라도 보낼 것이 있으면 모두 빼고, 다 뺐으면 다시 넣는다
+                    ks = {tidy_key(st, i) for i in rows[sel][2]}
+                    tidy_skip, key = tidy_skip - ks if ks <= tidy_skip else tidy_skip | ks, -1
+            elif one:
+                if key == curses.KEY_LEFT or key in (ord('q'), 27):
+                    tcol, sel, act, key = 1, rows.index(one), None, -1
+                elif go or key in (ord('x'), ord('X')) and tdup:
+                    i = one[1][max(0, min(sel, len(one[1]) - 1))]
+                    if not tdup:
+                        act = 'send'
+                    elif i in one[2]:
+                        tidy_skip ^= {tidy_key(st, i)}
+                    key = -1
+            if k0 != -1 and act not in ('send', 'sendall'):  # 다른 키를 누르면 확인과 앞 결과를 지운다
+                confirm, msg = None, ''
         if view == 'use' and ukey in ('candy', 'potion') and key in (curses.KEY_LEFT, curses.KEY_RIGHT):  # 세대 쪽 — 찾기는 지운다(도감처럼)
             ug, top, sel, query, searching, confirm, key = (ug + (1 if key == curses.KEY_RIGHT else -1)) % (opened_gen(st) + 1), 0, 0, '', False, None, -1
         if view == 'dex' and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
@@ -4796,7 +4896,6 @@ def main(scr):
                 act = 'back'  # 기록을 끝까지 → 한 번 더 누르면 나간다
             elif view != 'info':
                 act = focus
-        picked = order[max(0, min(sel, len(order) - 1))] if order and view == 'trade' else None
         # 고른 줄에 하는 버튼 → 그 줄의 일로
         if act in ('gym_sel', 'pin_gym'):  # 왼쪽이 세대면 오른쪽 열로 들어가고, 오른쪽이면 그 관 · 레이드·타워는 바로
             left = gym_left(st)
@@ -4829,9 +4928,11 @@ def main(scr):
             ids, dmiss, act = dex_page(st, dg, query, dmiss), not dmiss, None
             n, new = ids[min(sel, len(ids) - 1)] if ids else None, dex_page(st, dg, query, dmiss)
             sel, top = new.index(n) if n in new else 0, 0
-        if act == 'sort' and view == 'trade':
-            bag_sort, top, sel, msg = (bag_sort + 1) % len(SORTS), 0, 0, ''
-            _lang.put('bag_sort', bag_sort)  # PC 설정에 — 다시 열어도 그 정렬
+        if act == 'trdup' and view == 'trade':  # Tab — 모두 ↔ 중복만. 고르던 종이 남아 있으면 커서도 그대로
+            rows = trade_rows(st, tdup, query)
+            n = tsp if tcol == 2 else rows[min(sel, len(rows) - 1)][0] if rows else None
+            tdup, tcol, act = not tdup, 1, None
+            sel = next((k for k, r in enumerate(trade_rows(st, tdup, query)) if r[0] == n), 0)
         if act == 'close':
             break
         if act == 'chg_sel' and view == 'change':
@@ -4861,26 +4962,25 @@ def main(scr):
                 view, confirm, rec, top, cap_n = 'bag', None, None, 0, 1
                 sel = max(0, min(bag_sel, len(bag_items(st)) - 1))  # 가방에서 고르던 아이템으로(다 썼으면 가까운 줄)
             act = None
-        if act in ('send', 'tidy') and view == 'trade' and picked is not None:
-            i = picked
-            idxs = [i] if act == 'send' else [j for j in tidy_targets(st) if tidy_key(st, j) not in tidy_skip]
-            what = (act, tuple(idxs))
-            m = st['box'][i]
-            if act == 'send' and (i == st['partner'] or i in st.get('team', []) or m.get('shiny') or m.get('alpha') or made(m)):
-                msg, confirm = L('동료·팀·이로치·우두머리와 재료로 만든 모습(합체·메가 등)은 박사에게 보내지 않는다.',
-                                 "Partner, team, shiny, alpha and changed (fused, Mega …) Pokémon can't be sent."), None
-            elif not idxs:
-                msg, confirm = L('정리할 것이 없다 — 같은 종이 둘 이상일 때 가장 좋은 것만 남긴다.', 'Nothing to tidy — only duplicates are sent.'), None
-            elif confirm != what:  # 되돌릴 수 없으니 한 번 더 눌러야 보낸다
+        if act in ('send', 'sendall') and view == 'trade':
+            rows = trade_rows(st, act == 'sendall' or tdup, query)  # 화면에 보이는 것 그대로 — 적힌 수 = 실제로 줄어드는 수
+            one = next((r for r in rows if r[0] == tsp), None)
+            idxs = [i for r in rows for i in r[2] if tidy_key(st, i) not in tidy_skip] if act == 'sendall' else \
+                [i for i in [one[1][max(0, min(sel, len(one[1]) - 1))]] if i in one[2]] if one and tcol == 2 else []
+            what = (act, tuple(tidy_key(st, i) for i in idxs))
+            if not idxs:
+                msg, confirm = '', None
+            elif confirm != what:  # 되돌릴 수 없으니 한 번 더 눌러야 보낸다 — 그사이 가방이 바뀌었으면 다시 묻는다
                 confirm = what
-                msg = L(f'{name(m["id"])} {iv_text(m)} — 한 번 더 누르면 박사에게 보낸다', f'{name(m["id"])} {iv_text(m)} — press again to send') \
-                    if act == 'send' else L(f'같은 종 중 가장 좋은 것만 남기고 {len(idxs)}마리를 보낸다 — 한 번 더 누르면 보낸다',
-                                            f'Keeps the best of each species and sends {len(idxs)} — press again to send')
+                msg = L('한 번 더 Enter — 되돌릴 수 없다', "Enter again — can't be undone") if act == 'send' else \
+                    L(f'{len(idxs)}마리를 보낸다 — 한 번 더 s, 되돌릴 수 없다', f"Send {len(idxs)} — s again, can't be undone")
             else:
                 k, balls = send_away(st, idxs)
                 save(st)
-                rec, confirm, tidy_skip = None, None, set()  # 가방 번호가 당겨졌으니 뺀 표시도 비운다
+                rec, confirm, tidy_skip = None, None, skip_after(st, tidy_skip)
                 msg = L(f'박사에게 {k}마리를 보냈다! 몬스터볼 +{balls}', f'Sent {k} to the Professor! Poké Balls +{balls}')
+                if act == 'send' and tsp not in {r[0] for r in trade_rows(st, tdup, query)}:  # 그 종에 더 보낼 것이 없으면 종 칸으로
+                    tcol, sel = 1, next((k for k, r in enumerate(rows) if r[0] == tsp), 0)
         elif act is not None and not (isinstance(act, tuple) and act[0] == 'userow'):  # 가방 사용도 두 번 눌러야 — 그 확인은 지우지 않는다
             confirm = None
         if isinstance(act, tuple) and act[0] == 'fexch':  # 포인트 교환 — 한 번에 하나
@@ -5102,13 +5202,18 @@ def main(scr):
         if act in ('dex', 'box', 'trade'):
             view, top, dg, msg, sel = 'bag' if act == 'box' else act, 0, 0, '', 0  # 가방은 아이템 화면(2026-11-05) · 도감은 전체 쪽부터(2026-11-26 사용자)
             query, searching, dmiss = '', False, False
-            tm, tcol, tidy_skip = 0, 0, set()
+            tm, tcol, tidy_skip, tdup, gtop = 0, 1, set(), False, 0
         elif isinstance(act, tuple) and act[0] == 'medleft':  # 훈장 왼쪽 열 클릭 — 그 분류로
             bcat, bcol, sel, top, msg = act[1], 0, 0, 0, ''
         elif isinstance(act, tuple) and act[0] == 'tradeleft':  # 교환 왼쪽 열 클릭 — 그 일로
-            tm, tcol, sel, top, confirm, msg = act[1], 0, 0, 0, None, ''
-        elif isinstance(act, tuple) and act[0] == 'trrow':  # 박사에게 목록 줄 클릭 — 그 줄을 고른다(보내기는 Enter 두 번)
-            tcol, sel = 1, act[1]
+            tm, tcol, sel, top, gtop, confirm, msg = act[1], 1, 0, 0, 0, None, ''
+        elif isinstance(act, tuple) and act[0] == 'trsp':  # 교환의 종 칸 클릭 — 그 종을 고른다
+            tcol, sel, confirm, msg = 1, act[1], None, ''
+        elif isinstance(act, tuple) and act[0] == 'trrow':  # 낱마리 줄 클릭 — 그 줄을 고른다(보내기는 Enter 두 번)
+            if tcol != 2:
+                rows = trade_rows(st, tdup, query)
+                tsp = rows[max(0, min(sel, len(rows) - 1))][0] if rows else None
+            tcol, sel, confirm, msg = 2, act[1], None, ''
         elif act == 'back' and view == 'fight' and battle_now['k'] < len(battle_now['ev']):
             battle_now['k'] = len(battle_now['ev'])  # 먼저 끝까지 보여 주고, 한 번 더 누르면 나간다
         elif act == 'back' and view == 'fight' and battle_now.get('wild'):  # 야생 배틀이 끝남 — 이겼으면 만남 화면(볼 고르기), 졌으면 메인에 결과 한 줄
@@ -5536,6 +5641,18 @@ def selftest():
     ps['partner'], ps['team'] = 6, [5]
     assert sorted(tidy_targets(ps)) == [0]  # 캐터피 하나 · 피카츄: 최고 개체·경험치는 남고 남은 하나는 팀
     assert send_away(ps, [6, 5, 2]) == (0, 0)  # 동료·팀·이로치는 못 보낸다
+    for dup in (False, True):  # 화면에 적힌 수 = 실제로 줄어드는 수 — 종으로 묶어도 다른 포켓몬이 가지 않게(2026-12-22)
+        tc = json.loads(json.dumps(ps))
+        go = [i for _, _, ids in trade_rows(tc, dup) for i in ids]
+        stay = [m for i, m in enumerate(tc['box']) if i not in go]
+        assert sorted(go) == (sorted(tidy_targets(ps)) if dup else [i for i in range(len(ps['box'])) if not unsendable(ps, i)])
+        assert send_away(tc, go)[0] == len(go) and tc['box'] == stay
+    sk = json.loads(json.dumps(ps)); sk['box'] += [{'id': 10, 'iv': [k] * 6} for k in (1, 2, 9)]
+    held = {tidy_key(sk, len(sk['box']) - 2)}
+    send_away(sk, [i for i in tidy_targets(sk) if tidy_key(sk, i) not in held])
+    assert tidy_targets(sk) and all(tidy_key(sk, i) in skip_after(sk, held) for i in tidy_targets(sk))  # 보낸 뒤에도 뺀 것은 뺀 채
+    assert grid_step(1, 8, 3, curses.KEY_UP) is None and grid_step(1, 8, 3, curses.KEY_DOWN) == 4 and grid_step(5, 8, 3, curses.KEY_DOWN) == 7
+    assert grid_step(7, 8, 3, curses.KEY_DOWN) == 7 and grid_step(0, 8, 3, curses.KEY_LEFT) == 0 and grid_step(4, 8, 3, curses.KEY_UP, 3) == 1
     assert send_away(ps, [0, 3]) == (2, dupe_balls(10) + dupe_balls(25)) and ps['balls'] == dupe_balls(10) + dupe_balls(25)
     assert [m['id'] for m in ps['box']] == [10, 10, 25, 25, 1] and ps['box'][ps['partner']]['id'] == 1
     assert ps['team'] == [3] and ps['box'][3]['iv'] == [3] * 6 and ps['sent'] == 2
