@@ -389,8 +389,8 @@ def is_legend(n):
     return bool(DEX[sp(n)][5])
 
 
-def old_pick(old, rng=random, inbag=()):
-    """이전 세대 섞기에서 한 종 — 전설·환상은 한 종마다 OLD_LEGEND_EACH(전체는 OLD_LEGEND_CAP 까지), 나머지는 고르게.
+def old_weights(old, inbag=()):
+    """이전 세대 섞기(와 세대 골라 탐색)에서 종마다의 가중치 — 전설·환상은 한 종마다 OLD_LEGEND_EACH(전체는 OLD_LEGEND_CAP 까지), 나머지는 고르게.
     가방 감점까지 치고도 전설·환상을 합친 확률이 최소치(한 종 OLD_LEGEND_MIN_EACH, 전체 OLD_LEGEND_MIN)보다 낮으면 거기까지 올린다.
     inbag(가방에 있는 종)은 그 몫의 BOXED_WEIGHT — 가방에 없는 종이 10배."""
     legs = sum(1 for n in old if is_legend(n))
@@ -401,7 +401,49 @@ def old_pick(old, rng=random, inbag=()):
         leg_w, low = sum(w for n, w in zip(old, weights) if is_legend(n)), min(OLD_LEGEND_MIN, OLD_LEGEND_MIN_EACH * legs)
         up = low / (1 - low) * (sum(weights) - leg_w) / leg_w  # 전설 몫이 딱 low 가 되는 배수 — 1 보다 작으면 이미 넘는다
         weights = [w * max(1, up) if is_legend(n) else w for n, w in zip(old, weights)]
-    return rng.choices(old, weights=weights)[0]
+    return weights
+
+
+def old_pick(old, rng=random, inbag=()):
+    """이전 세대 섞기·세대 골라 탐색에서 한 종(몫은 old_weights)."""
+    return rng.choices(old, weights=old_weights(old, inbag))[0]
+
+
+# 세대 골라 탐색(2026-12-21 사용자) — 야생을 다 잡은 세대를 고르면 그 세대 포켓몬(지난 세대면 리전폼도)만 나온다. 메인 화면 g 로 바꾼다.
+# 세대가 갈수록 이전 세대 전설 한 종이 묽어지던 것(9세대에서 750번에 1번)의 해법 — 한 마리를 콕 집어 쫓는 방식은 발견하는 재미가 없어 뺐다.
+def hunt_gens(st):
+    """고를 수 있는 세대들 — 열려 있고 야생 종(전설·환상 포함)을 다 잡은 세대. 진화형은 남아 있어도 된다(지난 세대도 도감 90% 로 넘어온다)."""
+    return [g for g in range(1, opened_gen(st) + 1) if not wild_left(st, g)]
+
+
+def hunt_gen(st):
+    """지금 골라 둔 세대 — 안 골랐거나 고를 수 없게 됐으면 0."""
+    return st['hunt'] if st.get('hunt') in hunt_gens(st) else 0
+
+
+def hunt_pool(st, g):
+    """g 세대를 골랐을 때 나오는 종 — 서식지와 함께 걸린다. 리전폼은 섞기와 같이 그 세대가 지나야."""
+    return [n for n in [n for n in DEX if gen(n) == g and wild_ok(n)] + [f for f, (s, _) in FORMS.items() if gen(s) == g < opened_gen(st)]
+            if in_habitat(st, n)]
+
+
+def hunt_text(st):
+    """세대를 바꿨을 때 메인 한 줄 — 무엇이 나오고 전설·환상이 얼마나 나오나(실제 가중치로 센다)."""
+    g = hunt_gen(st)
+    if not g:
+        return L('탐색: 모든 세대 — 도감이 덜 찬 포켓몬부터 나온다 (g 로 바꾸기)', 'Exploring: every generation — what the Pokédex misses first (g to change)')
+    pool = hunt_pool(st, g)
+    legs, ws = sum(map(is_legend, pool)), old_weights(pool, boxed(st)) if pool else []
+    pct = round(100 * sum(w for n, w in zip(pool, ws) if is_legend(n)) / sum(ws)) if legs else 0
+    return L(f'탐색: {g}세대만 — 전설·환상 {legs}종, 확률 {pct}% (g 로 바꾸기)', f'Exploring: Gen {g} only — {legs} legendary/mythical, {pct}% chance (g to change)')
+
+
+def explore_place(st):
+    """탐색 버튼에 적는 곳 — 서식지, 세대를 골랐으면 '1세대'(서식지도 골랐으면 '1·하늘' — 버튼 칸이 11칸)."""
+    g, hb = hunt_gen(st), habitat(st)
+    if not g:
+        return L(hb[1], hb[2])
+    return f'{g}·{L(hb[1], hb[2])}' if hb[3] else L(f'{g}세대', f'Gen {g}')
 
 
 # 서식지(2026-11-10 사용자 — 레전드 아르세우스의 지역·낚시에서) — 탐색할 곳을 고르면 그 타입 포켓몬만 나온다. 메인 화면 h 로 바꾼다.
@@ -934,7 +976,8 @@ def _mark(st, key, n):
 def explore(st, t, rng=random):
     if st['wild'] or tickets(st, t) <= 0:
         return None
-    odds, old = wild_odds(st), [n for n in old_pool(st) if in_habitat(st, n)]
+    hg = hunt_gen(st)  # 세대를 골랐으면 그 세대에서만
+    odds, old = ([], hunt_pool(st, hg)) if hg else (wild_odds(st), [n for n in old_pool(st) if in_habitat(st, n)])
     if not odds and not old:
         return None
     st['used'] += 1
@@ -1979,7 +2022,7 @@ def battle_info(st, n):
     if d and not BATTLE_DATA:
         BATTLE_DATA.append(d)
     if not d:
-        return [L('배틀 정보는 체육관(g)을 한 번 열면 보인다.', 'Open the gyms (g) once to see battle stats.')]
+        return [L('배틀 정보는 체육관을 한 번 열면 보인다.', 'Open the gyms once to see battle stats.')]
     if (n in FORMS or n in SPECIALS) and n not in d['stats']:  # 리전폼 자료를 넣기 전에 받은 파일 — 한 번 다시 받는다
         try:
             d = BATTLE_DATA[0] = _battle.ensure()
@@ -2443,7 +2486,7 @@ def dex_medals(st):
 
 
 def draw_showcase(scr, st, y, w):
-    """포켓몬 화면 맨 위 두 줄(2026-12-14 사용자) — ① 도감 훈장(dex_medals, 자동) ② 훈장(a)·체육관(g)에서 고른 장식(SHOWCASE_MAX).
+    """포켓몬 화면 맨 위 두 줄(2026-12-14 사용자) — ① 도감 훈장(dex_medals, 자동) ② 훈장·체육관에서 고른 장식(SHOWCASE_MAX).
     그림은 글자 한 칸 높이(2026-10-21 사용자: 2줄은 너무 크다). (다음에 쓸 줄, 놓을 그림) — 그림을 못 그리면 글자로."""
     gens, shown = dex_medals(st), [b for b in st.get('showcase', []) if owned(st, b)]
     y2 = y + (2 if SIXEL else 1)  # Sixel 은 SIXEL_SCALE 배(1.6줄)로 그려져 한 줄 띄워야 둘째 줄과 안 겹친다
@@ -2451,7 +2494,7 @@ def draw_showcase(scr, st, y, w):
     if gens and not a1:
         put(scr, y, 1, '✦' + ' '.join(ROMAN[int(b[3:])] for b in gens))
     if not shown:
-        put(scr, y2, 1, fit(L('훈장(a)·체육관(g)에서 장식할 것을 고르세요', 'Pick medals (a) or gym badges (g) to show'), w - 2), curses.A_DIM)
+        put(scr, y2, 1, fit(L('훈장·체육관에서 장식할 것을 고르세요', 'Pick medals or gym badges to show'), w - 2), curses.A_DIM)
     elif not a2:
         put(scr, y2, 1, fit('  '.join(badge_name(b) for b in shown), w - 2))
     return y2 + 2, join_art(a1, a2)
@@ -3297,7 +3340,7 @@ def main(scr):
             eggs = egg_lines(st, t)
             egg_h = 2 if w >= 44 and (SIXEL or KITTY) else 1  # 알 그림이 있으면 한 알에 2줄
             k = tickets(st, t)  # ⑤ 오른쪽 네모 버튼 — 맨 위는 가장 자주 누르는 풀숲 탐색
-            explore_label = L('앗! 야생', 'Wild!') if st['wild'] else (L(f'{habitat(st)[1]} 탐색 {k}', f'{habitat(st)[2]} {k}') if k < 10 else L(f'{habitat(st)[1]} {k}', f'{habitat(st)[2]} {k}')) if k > 0 else \
+            explore_label = L('앗! 야생', 'Wild!') if st['wild'] else (L(f'{explore_place(st)} 탐색 {k}', f'{explore_place(st)} {k}') if k < 10 and not hunt_gen(st) else f'{explore_place(st)} {k}') if k > 0 else \
                 L(f'다음 {fmt_tok(ENCOUNTER_EVERY - t % ENCOUNTER_EVERY)}', f'next {fmt_tok(ENCOUNTER_EVERY - t % ENCOUNTER_EVERY)}')
             # 이름을 explore 라 하면 탐색 함수를 가려 눌렀을 때 꺼졌다(2026-11-05)
             side = [(explore_label, 'encounter' if st['wild'] else 'explore'), (L('도감', 'dex'), 'dex'), (bag_label(st, t), 'box'), (L('교환', 'trade'), 'trade'),
@@ -4171,7 +4214,14 @@ def main(scr):
             hb = habitat(st)
             tn = [(BATTLE or {}).get('tnames', {}).get(tp, ['', '']) for tp in hb[3]]
             msg = (L(f'서식지: {hb[1]} — {"·".join(x[0] for x in tn)} 타입만 나온다 (h 로 바꾸기)', f'Habitat: {hb[2]} — only {"/".join(x[1] for x in tn)} types (h to change)')
-                   if hb[3] else L('서식지: 전체 — 어떤 포켓몬이든 나온다 (h 로 바꾸기)', 'Habitat: all — anything can appear (h to change)'))
+                   if hb[3] else L('서식지: 전체 — 타입을 가리지 않는다 (h 로 바꾸기)', 'Habitat: all — any type can appear (h to change)'))
+            save(st)
+            act, key = None, -1
+        elif view == 'main' and key in (ord('g'), ord('G')):  # 탐색할 세대 바꾸기(2026-12-21 사용자) — 모든 세대 → 다 잡은 세대들 → 모든 세대
+            gs = [0] + hunt_gens(st)
+            st['hunt'] = gs[(gs.index(hunt_gen(st)) + 1) % len(gs)]
+            msg = hunt_text(st) if len(gs) > 1 else L('고를 세대가 아직 없다 — 야생 포켓몬(전설·환상 포함)을 다 잡은 세대만 골라 탐색할 수 있다.',
+                                                      'No generation to pick yet — catch every wild Pokémon of one (legendaries too) to explore it alone.')
             save(st)
             act, key = None, -1
         elif view in ('slotpick', 'use', 'dex') and searching:  # 찾는 중 — 글자는 검색어로, 방향키는 그대로 줄 이동
@@ -5974,6 +6024,24 @@ def selftest():
     hb['habitat'] = 'water'
     assert habitat(hb)[1] == '물가' and in_habitat(hb, 7) and not in_habitat(hb, 4) and in_habitat(hb, 999999)
     assert {n for n, _ in wild_odds(hb)} <= {n for n in DEX if TYPES.get(n) in (None, [11])} and 7 in {n for n, _ in wild_odds(hb)}
+    TYPES.clear()
+    # 세대 골라 탐색(2026-12-21 사용자) — 야생을 다 잡은 세대만 고를 수 있고, 고르면 그 세대만 · 서식지와 함께 · 못 고르게 되면 저절로 풀린다
+    hu = unlock(new_state(), 2)
+    assert hunt_gens(new_state()) == [] and hunt_gens(hu) == [1] and hunt_gen({**hu, 'hunt': 2}) == 0 and hunt_gen({**new_state(), 'hunt': 1}) == 0
+    hu.update(hunt=1, extra=400, box=[{'id': n} for n in hu['caught']])
+    got_, r_ = [], random.Random(3)
+    for _ in range(300):
+        explore(hu, 0, r_)
+        got_.append(hu['wild'].get('form') or hu['wild']['id'])
+        hu['wild'] = None
+    assert len(got_) == 300 and {gen(sp(n)) for n in got_} == {1} and 0.17 < sum(map(is_legend, got_)) / 300 < 0.34  # 전설·환상 합쳐 25%
+    assert '1' in explore_place(hu) and '25%' in hunt_text(hu) and '%' not in hunt_text({**hu, 'hunt': 0})
+    only1 = {**hu, 'league': {}, 'caught': [n for n in DEX if gen(n) == 1 and wild_ok(n)]}  # 1세대에 머물러도 야생을 다 잡았으면 1세대를 고른다 — 리전폼은 아직
+    assert opened_gen(only1) == 1 and hunt_gen(only1) == 1 and not any(n in FORMS for n in hunt_pool(only1, 1))
+    TYPES.update({n: [11] for n in DEX}); TYPES[144] = [15]
+    TYPES[145] = [13]
+    sky_, water_ = hunt_pool({**hu, 'habitat': 'sky'}, 1), hunt_pool({**hu, 'habitat': 'water'}, 1)
+    assert [n for n in sky_ if n in DEX] == [145] and 144 in water_ and 145 not in water_
     TYPES.clear()
     # 증표 — MARK_RATE 밖이면 없음, 안이면 하나(우두머리 증표는 뽑히지 않음) · 칭호
     assert roll_mark(type('R', (), {'random': lambda s: 0.5})()) is None
