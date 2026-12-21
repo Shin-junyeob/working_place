@@ -390,10 +390,16 @@ def is_legend(n):
     return bool(DEX[sp(n)][5])
 
 
-def old_weights(old, inbag=()):
+def catch_wanted(st, ns):
+    """ns 중 잡기 연구가 남은 전설·환상 — 이미 가방에 있어도 다시 나와야 할 것(2026-12-23 사용자: 같은 전설을 3번 잡아야 하는데 안 나온다)."""
+    r = st.get('research', {})
+    return {n for n in ns if n in DEX and DEX[n][5] and n not in st.get('researched', []) and r.get(str(n), {}).get('c', 0) < research_goals(n)['c']}
+
+
+def old_weights(old, inbag=(), wanted=()):
     """이전 세대 섞기(와 세대 골라 탐색)에서 종마다의 가중치 — 전설·환상은 한 종마다 OLD_LEGEND_EACH(전체는 OLD_LEGEND_CAP 까지), 나머지는 고르게.
     가방 감점까지 치고도 전설·환상을 합친 확률이 최소치(한 종 OLD_LEGEND_MIN_EACH, 전체 OLD_LEGEND_MIN)보다 낮으면 거기까지 올린다.
-    inbag(가방에 있는 종)은 그 몫의 BOXED_WEIGHT — 가방에 없는 종이 10배."""
+    inbag(가방에 있는 종)은 그 몫의 BOXED_WEIGHT — 가방에 없는 종이 10배. wanted(catch_wanted)는 전설·환상끼리의 몫만 10배로 — 합친 확률은 그대로."""
     legs = sum(1 for n in old if is_legend(n))
     rest = len(old) - legs
     share = min(OLD_LEGEND_CAP, OLD_LEGEND_EACH * legs) if rest else 1
@@ -402,12 +408,16 @@ def old_weights(old, inbag=()):
         leg_w, low = sum(w for n, w in zip(old, weights) if is_legend(n)), min(OLD_LEGEND_MIN, OLD_LEGEND_MIN_EACH * legs)
         up = low / (1 - low) * (sum(weights) - leg_w) / leg_w  # 전설 몫이 딱 low 가 되는 배수 — 1 보다 작으면 이미 넘는다
         weights = [w * max(1, up) if is_legend(n) else w for n, w in zip(old, weights)]
+    if wanted and legs:
+        leg_w = sum(w for n, w in zip(old, weights) if is_legend(n))
+        pull = [(1 if n in wanted or n not in inbag else BOXED_WEIGHT) if is_legend(n) else 0 for n in old]
+        weights = [leg_w * x / sum(pull) if is_legend(n) else w for n, w, x in zip(old, weights, pull)]
     return weights
 
 
-def old_pick(old, rng=random, inbag=()):
+def old_pick(old, rng=random, inbag=(), wanted=()):
     """이전 세대 섞기·세대 골라 탐색에서 한 종(몫은 old_weights)."""
-    return rng.choices(old, weights=old_weights(old, inbag))[0]
+    return rng.choices(old, weights=old_weights(old, inbag, wanted))[0]
 
 
 # 세대 골라 탐색(2026-12-21 사용자) — 야생을 다 잡은 세대를 고르면 그 세대 포켓몬(지난 세대면 리전폼도)만 나온다. 메인 화면 g 로 바꾼다.
@@ -434,7 +444,7 @@ def hunt_text(st):
     if not g:
         return L('탐색: 모든 세대 — 도감이 덜 찬 포켓몬부터 나온다', 'Exploring: every generation — what the Pokédex misses first')
     pool = hunt_pool(st, g)
-    legs, ws = sum(map(is_legend, pool)), old_weights(pool, boxed(st)) if pool else []
+    legs, ws = sum(map(is_legend, pool)), old_weights(pool, boxed(st), catch_wanted(st, pool)) if pool else []
     pct = round(100 * sum(w for n, w in zip(pool, ws) if is_legend(n)) / sum(ws)) if legs else 0
     return L(f'탐색: {g}세대만 — 전설·환상 {legs}종, 확률 {pct}%', f'Exploring: Gen {g} only — {legs} legendary/mythical, {pct}% chance')
 
@@ -750,6 +760,18 @@ def boxed(st, shiny=None):
 
 
 def wild_odds(st):
+    """이번 탐색의 후보와 가중치 — base_odds 에, 야생을 다 잡은 세대면 잡기 연구가 남은 그 세대 전설·환상을 더한다. 한 번 잡으면 후보에서 빠져
+    3번 잡기 연구를 섞기 탐색(5번 중 1번)으로만 채워야 했다(2026-12-23 사용자). 몫은 섞기와 같은 최소치 — 한 종 5%, 합쳐 25%."""
+    odds = base_odds(st)
+    g = gen(odds[0][0]) if odds else 0
+    if not g or wild_left(st, g):  # 아직 못 잡은 야생이 있으면 그것부터 — 전설은 차례가 되면 나온다
+        return odds
+    legs = sorted(catch_wanted(st, [n for n in DEX if gen(n) == g and wild_ok(n) and in_habitat(st, n)]) - {n for n, _ in odds})
+    share = min(OLD_LEGEND_MIN, OLD_LEGEND_MIN_EACH * len(legs))
+    return odds + [(n, sum(w for _, w in odds) * share / (1 - share) / len(legs)) for n in legs]
+
+
+def base_odds(st):
     """이번 탐색의 후보와 가중치 [(번호, 가중치)] — 가방에 없는 앞쪽 WINDOW 마리는 1, 그 사이에 낀 가방 속 종은
     BOXED_WEIGHT. 가방 속 종은 진화형을 동료 진화로만 얻으니 나와 봐야 볼로 바뀔 뿐인데, 그대로 두면 맨 앞 칸을
     막아 같은 포켓몬만 나왔다(진화 전 스타팅 3종이 4칸 중 3칸). 아예 빼지는 않고 드물게만 나오게 한다."""
@@ -993,7 +1015,7 @@ def explore(st, t, rng=random):
     run_stat(st)['explores'] += 1
     bump(st, 'explore')
     if old and (not odds or rng.random() < OLD_GEN_RATE):
-        n = old_pick(old, rng, boxed(st))
+        n = old_pick(old, rng, boxed(st), catch_wanted(st, old))
     else:
         n = rng.choices([n for n, _ in odds], weights=[w for _, w in odds])[0]
     shiny = rng.random() < shiny_rate(st, n)  # 리전폼도 이로치·우두머리(2026-11-06 사용자 — 전엔 따로 모으던 시절 규칙으로 없었다)
@@ -5461,7 +5483,7 @@ def selftest():
     sp_ = unlock(new_state(), 2)  # 2세대 야생을 다 잡아 가방에 있고 스타팅 최종 진화형만 비었을 때 — 스타팅 셋만 돌지 않고 2세대 전체에서 고르게
     sp_['caught'] += [n for n in DEX if gen(n) == 2 and n not in (154, 157, 160)]
     sp_['box'] = [{'id': n} for n in sp_['caught']]
-    od_ = dict(wild_odds(sp_))
+    od_ = dict(base_odds(sp_))  # 잡기 연구가 남은 전설을 더하기 전
     assert len(wild_pool(sp_)) == 3 and len(od_) > 50 and set(od_.values()) == {BOXED_WEIGHT} and all(gen(n) == 2 and not is_legend(n) for n in od_), len(od_)
     sp_['caught'].remove(196)  # 아직 못 잡은 종이 남아 있으면 그쪽이 먼저
     assert set(wild_odds(sp_)) == {(n, BOXED_WEIGHT) for n in wild_pool(sp_)}
@@ -6832,6 +6854,16 @@ def selftest():
         assert gym_next(gp, 1) == 0 and fight(gp, 0, gd, 1, 0, random.Random(1), pick=[1])[0] is True
         assert gp['team'] == [0] and gp['box'][0]['bxp'] == 90000 < gp['box'][1]['bxp'] and gym_next(gp, 1) == 1 and gym_won(gp, 1, 0)
     assert use_mine(0.96, [1], 1.0) and not use_mine(0.4, None, 0.0) and use_mine(0.4, [1], 0.4) and not use_mine(0.4, [1], 0.9)
+    # 잡기 연구가 남은 전설은 다 잡은 세대에서도 계속 나온다(2026-12-23) — 한 종 5%, 채우면 빠진다
+    lr = new_state(); lr['seen'] = lr['caught'] = [n for n in DEX if gen(n) == 1 and n != 2]
+    lr['box'] = [{'id': n} for n in lr['caught']]
+    lr['researched'] = [n for n in lr['caught'] if is_legend(n) and n != 150]; lr['research'] = {'150': {'c': 2}}
+    lo = dict(wild_odds(lr))
+    assert [n for n in lo if is_legend(n)] == [150] and abs(lo[150] / sum(lo.values()) - 0.05) < 1e-9
+    lp = [16, 144, 145, 150]; a_, b_ = old_weights(lp, set(lp)), old_weights(lp, set(lp), {150})
+    assert abs(sum(a_[1:]) - sum(b_[1:])) < 1e-9 and a_[0] == b_[0] and abs(b_[3] / b_[1] - 10) < 1e-9
+    lr['research'] = {'150': {'c': 3}}
+    assert not any(is_legend(n) for n, _ in wild_odds(lr))
     print('pokemon selftest ok')
 
 
