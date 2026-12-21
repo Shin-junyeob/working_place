@@ -81,6 +81,7 @@
 허브는 summary() 로 동료를 보여 준다. 메인 화면은 동료·팀·알 그림을 장식 배지와 한 번에 놓는다(mon_art · join_art).
 `python3 pokemon.py --selftest` 로 규칙을 점검한다(데이터가 없으면 먼저 받는다).
 """
+import collections
 import curses
 import glob
 import json
@@ -1578,8 +1579,55 @@ def bag_items(st):
     out = [('potion', None)] + ([('candy', st['candy'])] if st.get('candy') else []) + \
         [(f'egg:{km}', c) for km in _pokedata.EGG_KM if (c := st.get('egg_bag', {}).get(str(km), 0)) > 0] + \
         [(k, items[k]) for k in ('gcap', 'cap') if items.get(k)] + \
-        sorted(((k, c) for k, c in items.items() if c > 0 and k.startswith('stone:')), key=lambda kc: int(kc[0].split(':')[1])) + \
-        ([('soup', items['soup'])] if items.get('soup') else [])
+        ([('soup', items['soup'])] if items.get('soup') else []) + \
+        sorted(((k, c) for k, c in items.items() if c > 0 and k.startswith('stone:')), key=lambda kc: (bool(stone_why(st, kc[0])), int(kc[0].split(':')[1])))
+    return out  # 지금 못 쓰는 모습 도구는 맨 뒤 — 화면의 구역과 같은 순서(2026-12-22 사용자)
+
+
+def stone_why(st, key):
+    """모습 도구를 지금 못 쓰는 까닭 — 쓸 수 있으면 ''."""
+    p = int(key.split(':')[1])
+    if p not in SPECIALS:
+        return ''
+    s, kind, g = SPECIALS[p][:3]
+    if opened_gen(st) < g:
+        return L(f'{g}세대가 열리면', f'opens with Gen {g}')
+    if kind != 'ultra' and need_research(st, s):
+        return need_research(st, s)
+    ids = {}  # 같은 종은 한 마리만 — change_options 는 모습 162개를 훑는다
+    for i, m in enumerate(st['box']):
+        if sp(m['id']) == s or kind == 'ultra' and m['id'] in ULTRA_BASE:
+            ids.setdefault(m['id'], i)
+    why = [o[3] for i in ids.values() for o in change_options(st, i) if o[0] == p]
+    return '' if '' in why else why[0] if why else L(f'{name(s)}{jo(name(s), "이", "가")} 있으면', f'needs {name(s)}') if not ids else L('재료가 있으면', 'needs its partner')
+
+
+def bag_sections(st, t, rows):
+    """가방 화면의 줄 [('head', 글) | ('row', 아이템 번호, 쓰임)] — 구역 제목이 지금 할 만한지를 한 번만 말한다."""
+    og, have = opened_gen(st), set(st['caught']) | set(st.get('forms', []))
+    fresh = sum(bool(new_evos(st, n, og, have)) for n in {m['id'] for m in st['box'] if not m.get('shiny')})
+    eggs, free = egg_lines(st, t), EGG_MAX - len(st.get('eggs', []))
+    span = {2: (5, 10), 5: (15, 20), 7: (25, 25), 10: (30, 40), 12: (MYSTERY_STEPS, MYSTERY_STEPS)}
+    out, last = [], None
+    for k, (key, _) in enumerate(rows):
+        why = stone_why(st, key) if key.startswith('stone:') else ''
+        if key in ('potion', 'candy'):
+            head = L(f'진화 · 새 종 {fresh}', f'Evolve · {fresh} new')
+            use = L(f'{potion(st, t) // STAGE_XP[0]}번 쓸 양', f'enough for {potion(st, t) // STAGE_XP[0]}') if key == 'potion' else L('물약 없이 바로', 'no potion needed')
+        elif key.startswith('egg:'):
+            head = L(f'알 · 부화 칸 {free}개 비었다', f'Eggs · {free} incubators free') if free > 0 else \
+                L(f'알 · 부화 칸 다 참 · {fmt_tok(eggs[0][3])} 뒤 빈다', f'Eggs · incubators full · {fmt_tok(eggs[0][3])} to go')
+            a, b = (fmt_tok(x * EGG_STEP) for x in span[int(key[4:])])
+            use = L('부화 ', 'hatches ') + (a if a == b else f'{a}~{b}') + (L(' · 전설·환상 무작위', ' · random legend') if int(key[4:]) == MYSTERY_KM else '')
+        elif key in ('gcap', 'cap'):
+            head = L('특훈', 'Training')
+            use = L('능력치 하나를 15로', 'one IV to 15') if key == 'gcap' else L('능력치 하나를 1씩 올린다', 'raises one IV by 1')
+        else:
+            head, use = (L('지금은 못 쓴다', 'Not usable yet'), why) if why else (L('모습', 'Forms'), L('쓰면 사라진다', 'used up'))
+        if head != last:
+            out.append(('head', head))
+            last = head
+        out.append(('row', k, use))
     return out
 
 
@@ -1886,6 +1934,83 @@ def dex_ids(st, g, query=''):
             and (not q or q in f'{n:04d}' or n in st['seen'] and q in name(n).lower())]
 
 
+def dex_page(st, dg, query='', miss=False):
+    """도감 한 쪽의 번호들 — 0 전체 · 1~GENS 세대 · 그 뒤 리전폼 · 특수 모습. miss 면 아직 못 가진 것만(Tab).
+    그리기 · Enter · 상세의 ←→ 가 모두 이 목록을 쓴다 — 커서와 줄이 어긋나지 않게."""
+    if dg > GENS:
+        q = query.strip().lower()
+        ids = [p for p in (SPECIALS if dg == GENS + 2 else FORMS)
+               if not q or q in f'{sp(p):04d}' or (p in SPECIALS or p in st['forms_seen']) and q in name(p).lower()]
+    else:
+        ids = dex_ids(st, dg, query) if dg <= opened_gen(st) else []
+    return [n for n in ids if not have_kind(st, n)] if miss else ids
+
+
+def dex_pages(st):
+    """←→ 로 넘기는 쪽들 — 잠긴 세대는 바로 다음 하나만(왜 잠겼는지 보라고), 그 뒤는 건너뛴다(2026-12-22 사용자)."""
+    return [*range(min(GENS, opened_gen(st) + 1) + 1), GENS + 1] + ([GENS + 2] if SPECIALS else [])
+
+
+def gen_block(st, g):
+    """g 세대가 다음 세대를 막고 있는 까닭 하나 — 다 늘어놓으면 이미 채운 조건까지 읽게 된다."""
+    if str(g) not in st.get('league', {}):
+        return L(f'{g}세대 챔피언을 이기면 열린다', f'Beat the Gen {g} champion to open it')
+    if gen_short(st, g):
+        return L(f'{g}세대 도감을 {gen_short(st, g)}마리 더 채우면 열린다', f'{gen_short(st, g)} more Gen {g} species to open it')
+    return L(f'{g}세대 야생 {len(wild_left(st, g))}종을 더 잡으면 열린다', f'Catch {len(wild_left(st, g))} more wild Gen {g} species to open it')
+
+
+def evo_from(n):
+    """진화해서 n 이 되는 모습들 — 진화 전 종, 또는 그 종의 리전폼(나이킹은 가라르 나옹에서만)."""
+    pre = DEX[n][3]
+    return [p for p in [pre] + [f for f in FORMS if FORMS[f][0] == pre] if n in evo_next(p)]
+
+
+def dex_todo(st, n, bag):
+    """도감 줄의 '다음 할 일' — 못 가진 것은 얻는 길, 가진 것은 아직 못 채운 연구만. bag 은 종 → 가방에 있는 수(한 번만 센다)."""
+    if have_kind(st, n):
+        if n in FORMS:
+            return ''
+        if research_done(st, n):
+            return L('★ 연구 끝', '★ researched')
+        r = st.get('research', {}).get(str(n), {})
+        nm = {'c': L('잡기', 'catch'), 'e': L('진화', 'evolve'), 'm': L('만들기', 'make'), 'w': L('승리', 'win')}
+        return ' · '.join(f'{nm[k]} {r.get(k, 0)}/{v}' for k, v in research_goals(n).items() if r.get(k, 0) < v)
+    if n in SPECIALS:
+        g, key = SPECIALS[n][2], f'stone:{n}'
+        return L(f'{g}세대가 열리면', f'opens with Gen {g}') if opened_gen(st) < g else \
+            L(f'{item_name(key)} {st.get("items", {}).get(key, 0)}개', f'{item_name(key)} ×{st.get("items", {}).get(key, 0)}')
+    if n in FORMS:
+        s = FORMS[n][0]
+        return L(f'{gen(s)}세대를 넘기면', f'once Gen {gen(s)} is behind you') if gen(s) >= (opened_gen(st) if wild_pool(st) else GENS + 1) else \
+            L('이전 세대 탐색', 'earlier-gen explore') + (L(' · 하이퍼볼·마스터볼', ' · Ultra/Master') if DEX[s][5] else '')
+    if not wild_ok(n):
+        src = evo_from(n)
+        pn = name(src[0]) if src and have_seen(st, src[0]) else '???'
+        c = sum(bag.get(p, 0) for p in src)
+        return L(f'{pn}{jo(pn, "을", "를")} 진화', f'evolve {pn}') + (L(f' · {c}마리 있음', f' · {c} in bag') if c else '')
+    return dex_hint(st, n)
+
+
+def have_seen(st, n):
+    return n in st['forms_seen'] if n in FORMS else n in st.get('specials', []) if n in SPECIALS else n in st['seen']
+
+
+def dex_ways(st, n, bag):
+    """못 가진 것을 얻는 법 [(이름, 글)] — 목록 아래 두 줄과 못 본 종의 상세가 함께 쓴다."""
+    if n not in DEX or wild_ok(n):
+        return [(L('얻는 법', 'How'), dex_todo(st, n, bag))]
+    src = evo_from(n)
+    pn = name(src[0]) if src and have_seen(st, src[0]) else '???'
+    ms = [m for m in st['box'] if m['id'] in src]
+    best = max(ms, key=lambda m: (sum(iv_of(m)), box_level(m)), default=None)
+    fork = src and sum(1 for c in evo_next(src[0]) if gen(c) <= opened_gen(st) and c not in st['caught']) > 1
+    return [(L('얻는 법', 'How'), L(f'{pn}{jo(pn, "을", "를")} 진화시킨다', f'evolve {pn}') + (L(' — 아직 없는 모습 중 하나가 된다', ' — becomes one you lack') if fork else '')),
+            (L('지금 가방', 'In bag'), L(f'{pn} {len(ms)}마리 · Lv{box_level(best)} {iv_pct(best)}%', f'{pn} ×{len(ms)} · Lv{box_level(best)} {iv_pct(best)}%') if best else
+             L(f'{pn} 없음', f'no {pn}'))] + \
+        ([(L('드는 양', 'Cost'), L(f'물약 {fmt_tok(need_xp(src[0]))} 또는 이상한사탕 1개', f'{fmt_tok(need_xp(src[0]))} potion or a Rare Candy'))] if src else [])
+
+
 def dex_summary(st, g):
     """'야생에서 남은 것 N · 진화로만 M · 전설·환상 K' — 풀숲 후보 이름은 뺐다(못 본 종은 ??? 라 오류처럼 보였다, 2026-11-11 사용자)."""
     left = [n for n in dex_ids(st, g) if n not in st['caught']]
@@ -2086,51 +2211,78 @@ def draw_info(scr, st, n, h, w, gold):
             put(scr, 2, 1, f'{type(e).__name__}: {e}')
             return
     form, spec = FORMS.get(n), SPECIALS.get(n)  # 리전폼·특수 모습 — 타입·키·몸무게·종족값은 그 모습 것, 도감 설명은 없다
-    d, sh = INFO.get(str(n)), has_shiny(st, n)
-    caught = n in (st['forms'] if form else st.get('specials', []) if spec else st['caught'])
-    unseen = n not in (st['forms_seen'] if form else st.get('specials', []) if spec else st['seen'])  # 못 봤으면 실루엣(2026-11-11 사용자)
-    # 길면 접는다(2026-12-02 사용자 — 합체 모습 이름·약점 목록 끝이 잘렸고, 못 본 특수 모습은 안내 위에 모습 설명을 덮어써
-    # '…의 거다이맥스 모습면 드러난다'처럼 앞 글 꼬리가 남았다). 줄마다 접힌 만큼 아래로 내린다.
-    title = ('???' if unseen else ('✨' if sh else '') + name(n))
-    tag = (L('리전폼', 'Regional form') if form else L('특수 모습', 'Special form') if spec else L(f'{gen(n)}세대', f'Gen {gen(n)}')) \
-        + (L(' · 아직 못 봄', ' · not seen yet') if unseen else (L(' · 만듦', ' · made') if spec else L(' · 잡음', ' · caught')) if caught else L(' · 봄', ' · seen'))
-    x = put(scr, 1, 1, f'No.{sp(n):04d}  ', curses.A_BOLD)
-    x = put(scr, 1, x, fit(title, w - 1 - x), curses.A_DIM if unseen else gold if sh else curses.A_BOLD)
-    y = 2
-    if x + 2 + memo_w(tag) <= w - 1:
-        put(scr, 1, x + 2, tag, curses.A_DIM)
-    else:  # 이름이 길면 꼬리표는 다음 줄로
-        y = para(scr, y, tag, w, curses.A_DIM)
-    if unseen:
-        d, sh = None, False
-        hint = dex_hint(st, n) if n in DEX else L('리전폼 — 그 종의 세대가 지나면 이전 세대 탐색에서', 'regional form — older-generation explores, once its generation is behind you') if form else \
-            L(f'{name(sp(n))}의 특수 모습 — 만들면 드러난다', f'special form of {name(sp(n))} — make it to reveal it') if spec else ''
-        y = para(scr, y, hint or L('만나면 이름과 모습이 드러난다.', 'Meet it to reveal it.'), w, curses.A_DIM)
-    elif (form or spec) and not d:
-        y = para(scr, y, form_note(n), w, curses.A_DIM)
-    if d:
-        y = para(scr, y, L(f'{d[0]} · ' if d[0] else '', f'{d[1]} · ' if d[1] else '') + L(f'{"/".join(d[2])} 타입', f'{"/".join(d[3])} type'), w)
-        if caught:
-            y = para(scr, y, L(f'키 {d[4] / 10:g}m · 몸무게 {d[5] / 10:g}kg', f'Height {d[4] / 10:g} m · Weight {d[5] / 10:g} kg'), w)
-            for i, line in enumerate(battle_info(st, n)):  # 종족값 · 약점 · 반감/무효 — 팀을 꾸릴 때 보라고
-                y = para(scr, y, line, w, curses.A_DIM if i else 0)
-            text = L(d[6], d[7]) or (form_note(n) + '.' if form or spec else '')
-            y = para(scr, y + 1, text, w) if text and y + 1 < h - 8 else y  # 그림 자리를 남기고, 모자라면 설명은 줄인다
-        else:
-            y = para(scr, y, L('잡으면 키·몸무게·도감 설명을 볼 수 있다.', 'Catch it to see its size and Pokédex entry.'), w, curses.A_DIM)
-    room, gray = h - 3 - (y + 1), 2 if unseen else False
-    # 이로치를 잡았으면 보통·이로치 그림을 나란히(2026-11-09 사용자 — 전엔 이로치만 보여 보통 색을 볼 수 없었다)
-    # 리전폼·합체·특수 모습은 'form:번호' — 숫자 그대로 넘기면 10000 위라 이로치 그림(히트로토무 10008 → 이로치 어니부기)이 나왔다(2026-11-12)
-    sids = [art_of(n)] + ([art_of({'id': n, 'shiny': True})] if sh else [])
-    if room < 4:
-        return None
-    half, art = (w - 2) // len(sids), None
+    d, sh, caught, unseen = INFO.get(str(n)), has_shiny(st, n), have_kind(st, n), not have_seen(st, n)  # 못 봤으면 실루엣(2026-11-11 사용자)
+    bag = collections.Counter(m['id'] for m in st['box'])
+    state = L('못 봄', 'not seen') if unseen else (L('만듦', 'made') if spec else L('잡음', 'caught')) if caught else L('봄', 'seen')
+    put(scr, 1, w - 1 - memo_w(state), state, curses.A_DIM)
+    end = w - 2 - memo_w(state)
+    tags = [f'No.{sp(n):04d}', L('리전폼', 'Regional form') if form else L('특수 모습', 'Special form') if spec else L(f'{gen(n)}세대', f'Gen {gen(n)}')] + \
+        ([L('/'.join(d[2]), '/'.join(d[3]))] if d and not unseen else [])
+    x = put(scr, 1, 1, fit('???' if unseen else ('✨' if sh else '') + name(n), end - 1), curses.A_DIM if unseen else gold if sh else curses.A_BOLD)
+    put_tags(scr, 1, x + 2, [(tg, curses.A_DIM) for tg in tags], end)
+    if unseen:  # 실루엣과 얻는 법만
+        ok, art = info_pic(scr, art_of(n), 2, 3, 1, 12, 2 * STAGE_ROWS, _pokedata.img_id(art_of(n)))
+        y = 3
+        for label, text in dex_ways(st, n, bag):
+            put(scr, y, 15, label, curses.A_DIM)
+            y = para(scr, y, text, w, x=26)
+        note = f'{form_note(n)}. ' if spec else ''
+        para(scr, max(y, 3 + STAGE_ROWS) + 1, note + L('만나면 이름·타입·설명이 드러난다.', 'Meet it to reveal its name, type and entry.') if not spec else
+             note + L('만들면 드러난다.', 'Make it to reveal it.'), w, curses.A_DIM)
+        return art if ok else None
+    two = w >= 56  # 좁으면 상자를 한 줄로 쌓고, 안 들어가는 것부터 접는다
+    lw = (w - 2) // 2 if two else w - 2
+    sids = [art_of(n)] + ([art_of({'id': n, 'shiny': True})] if sh else [])  # 이로치를 잡았으면 나란히(2026-11-09 사용자) — 리전폼은 'form:번호'(2026-11-12)
+    info_box(scr, 2, 1, lw, L('모습', 'Looks'), [], STAGE_ROWS)
+    half, art = (lw - 4) // len(sids), None
     for k, sid in enumerate(sids):
-        ok, a = info_pic(scr, sid, gray, y + 1, 1 + k * half, half, room, _pokedata.img_id(sid))
+        ok, a = info_pic(scr, sid, False, 3, 3 + k * half, half, 2 * STAGE_ROWS, _pokedata.img_id(sid))
         if not ok:
-            put(scr, y + 1, 1, L('그림 받는 중…', 'Loading the picture…'), curses.A_DIM)
-            return None
+            put(scr, 3, 3, L('그림 받는 중…', 'Loading the picture…'), curses.A_DIM)
         art = join_art(art, a)
+    iw = lw - 4  # 상자 안 글 폭
+    if not caught:
+        right = (L('얻는 법', 'How to get it'), [(ln, 0) for _, text in dex_ways(st, n, bag) for ln in fold(text, iw)] +
+                 [(ln, curses.A_DIM) for ln in fold(L('잡으면 상성이 보인다', 'Catch it for matchups'), iw)])
+        info_box(scr, 2 if two else 4 + STAGE_ROWS, 1 + lw if two else 1, lw, *right, STAGE_ROWS)
+        return art
+    if form:
+        res = [(ln, 0) for ln in fold(form_note(n), iw)]
+    else:
+        r, goals = st.get('research', {}).get(str(n), {}), {k: v for k, v in research_goals(n).items() if v}
+        nm = {'c': L('잡기', 'Catch'), 'e': L('진화', 'Evolve'), 'm': L('만들기', 'Make'), 'w': L('배틀 승리', 'Wins')}
+        res = [(cell(nm[k], 10) + bar(r.get(k, 0) / v, 9) + cell(f'{min(r.get(k, 0), v)}/{v}', iw - 19, True), 0) for k, v in goals.items()]
+        res += [(L('★ 연구 완료', '★ Research done'), curses.A_BOLD)] if research_done(st, n) else \
+            [('', 0)] * (len(res) < 3) + [(L(f'모두 채우면 슈퍼볼 {RESEARCH_PRIZE[1]}개', f'Finish for {RESEARCH_PRIZE[1]} Great Balls'), curses.A_DIM)]
+    ms = [m for m in st['box'] if m['id'] == n]
+    mine = [(L(f'{len(ms)}마리 · Lv{max(map(box_level, ms))} · {max(map(iv_pct, ms))}%', f'{len(ms)} · Lv{max(map(box_level, ms))} · {max(map(iv_pct, ms))}%') if ms else
+             L('가방에 없다', 'None in the bag'), 0)]
+    if d:
+        mine += [(L(f'키 {d[4] / 10:g}m · 몸무게 {d[5] / 10:g}kg', f'{d[4] / 10:g} m · {d[5] / 10:g} kg'), curses.A_DIM)] + \
+            ([(L(d[0], d[1]), curses.A_DIM)] if L(d[0], d[1]) else [])
+    bi = battle_info(st, n)  # [종족값 · 약점 · 반감/무효] — 자료가 없으면 안내 한 줄이나 []
+    match = [(ln, 0 if j == 1 else curses.A_DIM) for j, text in enumerate(bi) if j or len(bi) == 1
+             for part in text.replace(L(' · 무효', ' · Immune'), L('\n무효', '\nImmune')).split('\n') for ln in fold(part, iw)]
+    boxes = [(L('연구', 'Research') if not form else L('이 모습', 'This form'), res), (L('가방', 'Bag'), mine)] + ([(L('상성', 'Matchups'), match)] if match else [])
+    if two:
+        info_box(scr, 2, 1 + lw, lw, *boxes[0], STAGE_ROWS)
+        y, rows = 4 + STAGE_ROWS, max(len(b[1]) for b in boxes[1:])
+        for k, b in enumerate(boxes[1:]):
+            info_box(scr, y, 1 + k * lw, lw, *b, rows)
+        y += rows + 2
+    else:
+        y = 4 + STAGE_ROWS
+        for title, lines in boxes:
+            if y + len(lines) + 2 <= h - 1:
+                y = info_box(scr, y, 1, lw, title, lines, len(lines))
+    if len(bi) > 1 and y + 3 <= h - 1:
+        bs = BATTLE_DATA[0]['stats'][n]
+        y = info_box(scr, y, 1, 2 * lw if two else lw, L(f'종족값 합 {sum(bs)}', f'Base stats {sum(bs)}'),
+                  [(fit(' '.join(L(f'{a}{v}', f'{b}{v}') for a, b, v in zip(STAT_KO, STAT_EN, bs)), (2 * lw if two else lw) - 4), 0)], 1)
+    text = (L(d[6], d[7]) if d else '') or (form_note(n) + '.' if spec else '')
+    for ln in fold(text, w - 2)[:max(0, h - 1 - y)] if text else []:
+        put(scr, y, 1, ln)
+        y += 1
     return art
 
 
@@ -2503,6 +2655,10 @@ def badge_goal(st, b):
     if b.startswith('gen'):
         g = int(b[3:])
         return (sum(1 for n in st['caught'] if gen(n) == g), GEN_SIZE[g]) if g in GEN_SIZE else None
+    if b.startswith('conquer'):
+        return sum(f'gym:{b[7:]}-{i}' in st.get('gym', {}) for i in range(8)), 8
+    if b == 'form_all':
+        return (len(st.get('forms', [])), len(FORMS)) if FORMS else None
     return {'shiny1': (len(st['shiny']), 1), 'shiny5': (len(st['shiny']), 5), 'evo1': (st['evolved'], 1),
             'final10': (_final_evolved(st), 10),
             **{f'tower{k}': (st.get('tower', {}).get('best', 0), k) for k in (7, 21, 49, 100)}}.get(b)
@@ -2530,17 +2686,31 @@ def draw_showcase(scr, st, y, w):
 
 
 MEDAL_GROUPS = [  # 훈장 화면 왼쪽 분류 (한국어, 영어, 훈장 번호 앞부분들) — 어디에도 안 맞는 새 훈장은 '기타'로
-    ('포획', 'Catches', ('catch',)), ('도감', 'Pokédex', ('gen',)), ('이로치', 'Shinies', ('shiny',)),
-    ('전설·환상', 'Legends', ('legend', 'myth')), ('진화', 'Evolution', ('evo', 'final')), ('볼', 'Balls', ('trade',)),
+    ('볼 던지기', 'Throws', ('catch',)), ('도감', 'Pokédex', ('gen',)), ('이로치', 'Shinies', ('shiny',)),
+    ('전설·환상', 'Legends', ('legend', 'myth')), ('진화', 'Evolution', ('evo', 'final')), ('볼 교환', 'Ball swaps', ('trade',)),
     ('지방 정복', 'Conquests', ('conquer',)), ('챔피언', 'Champions', ('champ',)),
     ('특수 모습', 'Forms', ('form', 'fuse', 'mega', 'gmax')), ('연구', 'Research', ('research',)),
     ('배틀·레이드', 'Battles', ('alpha', 'raid', 'tower'))]
 
 
+def medals_near(st, k=3):
+    """아직 못 받은 훈장 중 진행률이 높은 k 개 — 시작도 안 한 것과 아직 안 열린 세대는 뺀다."""
+    og, out = opened_gen(st), []
+    for b, _, _, _ in BADGES:
+        g = re.fullmatch(r'(?:gen|conquer)(\d)', b)
+        goal = None if owned(st, b) or g and int(g[1]) > og else badge_goal(st, b)
+        if goal and goal[0] > 0:
+            out.append((-goal[0] / goal[1], b))
+    return [b for _, b in sorted(out, key=lambda x: x[0])[:k]]
+
+
 def medal_groups(st):
-    """훈장 화면 왼쪽 열 [(이름, [번호…])] — 맨 위 '장식 중'(가진 장식 — 체육관 배지 포함), 그 아래 MEDAL_GROUPS 분류(2026-11-05 사용자)."""
+    """훈장 화면 왼쪽 열 [(이름, [번호…])] — 있는 훈장을 다시 모은 셋(곧 받을 것 · 장식 중(체육관 배지 포함) · 받은 것), 그 아래 MEDAL_GROUPS
+    분류(2026-11-05 사용자). 처음 열면 맨 위 '곧 받을 것' — 진행률 높은 셋, 셀 것이 없으면 접는다(2026-12-22 사용자)."""
     ids = [b for b, _, _, _ in BADGES]
-    out = [(L('장식 중', 'Showing'), [b for b in st.get('showcase', []) if owned(st, b)])]
+    near = medals_near(st)
+    out = [(L('곧 받을 것', 'Next up'), near)] if near else []
+    out += [(L('장식 중', 'Showing'), [b for b in st.get('showcase', []) if owned(st, b)]), (L('받은 것', 'Earned'), [b for b in ids if b in st['badges']])]
     used = set()
     for ko, en, pre in MEDAL_GROUPS:
         grp = [b for b in ids if b.startswith(pre) and b not in used]
@@ -3036,6 +3206,26 @@ def pack(items, width, sep=' · '):
     return out + ([line] if line else [])
 
 
+def cell(text, n, right=False):
+    """표의 한 칸 — n 칸 폭에 맞춰 자르고 채운다(한글 2칸)."""
+    text = fit(text, n)
+    pad = ' ' * (n - memo_w(text))
+    return pad + text if right else text + pad
+
+
+def info_box(scr, y, x, bw, title, lines, rows):
+    """제목 붙은 상자 — lines 는 [(글, 속성)], 안쪽 rows 줄. 상자 아래 빈 줄 번호를 돌려준다."""
+    put(scr, y, x, '┌' + '─' * (bw - 2) + '┐', curses.A_DIM)
+    put(scr, y, x + 1, f' {title} ', curses.A_BOLD)
+    for k in range(rows):
+        put(scr, y + 1 + k, x, '│', curses.A_DIM)
+        put(scr, y + 1 + k, x + bw - 1, '│', curses.A_DIM)
+        if k < len(lines):
+            put(scr, y + 1 + k, x + 2, fit(lines[k][0], bw - 4), lines[k][1])
+    put(scr, y + rows + 1, x, '└' + '─' * (bw - 2) + '┘', curses.A_DIM)
+    return y + rows + 2
+
+
 def para(scr, y, text, w, attr=0, x=1):
     """text 를 패널 폭에 맞춰 접어 y 줄부터 쓴다 — 다음 빈 줄 번호를 돌려준다(좁은 패널에서 잘리지 않게)."""
     for line in fold(text, max(10, w - x - 1)):
@@ -3296,7 +3486,7 @@ def main(scr):
     init_type_colors()
     gold = curses.color_pair(feed.NEEDS_PAIR) | curses.A_BOLD  # 이로치 이름 — 256색 220(#ffd700)
     view, top, msg, dg, sel = 'main', 0, '', 0, 0  # dg: 도감 쪽(0 전체 · 세대 · 리전폼 · 특수 모습) · sel: 가방·도감에서 커서가 놓인 줄
-    info = None  # 도감 상세로 보고 있는 번호
+    info, dmiss = None, False  # 도감 상세로 보고 있는 번호 · 도감에서 못 가진 것만(Tab)
     gsel, rec, battle_now, wr_cache, confirm = None, None, None, {}, None
     rec_pre, rec_job = {}, None  # [추천] 미리 계산 — 열쇠(rec_inputs) → 팀(None 은 계산 중 · False 는 실패) · 따로 뜬 프로세스 하나
     rkind, gkeep = 'M', (0, 0)  # 레이드 목록 화면의 레이드 · 들어오기 전 체육관 화면 자리(왼쪽 줄, 오른쪽 칸)
@@ -3429,6 +3619,21 @@ def main(scr):
             btns.append((y, x, end, act))
             navbtns.append((y, x, end, act, text))
             return end + (1 if tight else 2)
+
+        def list_foot(n, note, lines, label, hint):
+            """목록 화면(도감·가방·훈장)의 맨 아래 네 줄 — 요약과 위치 / 고른 것 / 누르면 생기는 일(또는 방금 한 일) / [Enter 가 하는 일] [돌아가기].
+            어느 목록이든 같은 줄에서 읽는다(2026-12-22 시안 A)."""
+            put(scr, h - 4, 1, '─' * (w - 2), curses.A_DIM)
+            pos = f' {sel + 1} / {n}' if n else ''
+            if note:
+                put(scr, h - 4, 1, fit(note, w - 4 - memo_w(pos)) + ' ', curses.A_DIM)
+            put(scr, h - 4, w - 1 - memo_w(pos), pos)
+            for j, (text, attr) in enumerate([*lines[:1], (msg, curses.A_BOLD)] if msg else lines[:2]):
+                put(scr, h - 3 + (j if lines else 1), 1, fit(text, w - 2), attr)
+            x = button(h - 1, 1, label, 'enter') if label else 1
+            x = button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
+            if x + memo_w(hint) < w:
+                put(scr, h - 1, x, hint, curses.A_DIM)
 
         def primary(lines, act, bw=SIDE_W - 1):
             """주 버튼 — 메인·발견·배틀·볼·결과 모두 오른쪽 위 1~4줄 한자리(2026-12-21 시안 A — 화면마다 옮겨 다녔다). 좁으면 맨 아래 줄 위에
@@ -3646,40 +3851,53 @@ def main(scr):
                 box_button(scr, y, w - SIDE_W, SIDE_W - 1, L('메인으로 q', 'main q'), 'back', btns, navbtns)
         elif view == 'bag':  # 가방 = 아이템(2026-11-05 사용자) — 한 줄에 하나, U·Enter·클릭으로 쓸 포켓몬 고르기
             rows = bag_items(st)
-            put(scr, 1, 1, msg or L('가방 — 아이템을 고르고 Enter 로 쓴다', 'Bag — pick an item, Enter to use it'), curses.A_DIM)
-            body = h - 4
-            sel = max(0, min(sel, len(rows) - 1))
-            sel_n = len(rows)
-            top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
-            for k, (key, c) in enumerate(rows[top:top + body]):
-                text = item_name(key) + (f'  {fmt_tok(potion(st, t))}/{fmt_tok(POTION_MAX)}' if key == 'potion' else
-                                         L(f'  {c}개', f'  ×{c}') if c is not None else L('  (도구 — 재료 포켓몬이 사라진다)', '  (tool — uses up the partner Pokémon)'))
-                btns.append((2 + k, 1, w - 1, ('bagitem', top + k)))
-                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, curses.A_REVERSE if top + k == sel else 0)
-            if not rows:
-                para(scr, 2, L('아이템이 없다 — 연구 완료·레이드·배틀 타워·주간 과제에서 얻는다.', 'No items yet — research, raids, the Battle Tower and weekly tasks give them.'), w, curses.A_DIM)
-            button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')  # 쓰기는 Enter·클릭(2026-11-05 사용자 — U 버튼 없음)
+            sel, sel_n = max(0, min(sel, len(rows) - 1)), len(rows)
+            put(scr, 1, 1, L(f'가방 · {len(rows)}가지', f'Bag · {len(rows)} kinds'), curses.A_BOLD)
+            wide = w >= 56
+            put(scr, 2, 3, cell(L('이름', 'name'), 22) + cell(L('개수', 'count'), 6, True) + ('  ' + L('쓰임', 'use') if wide else ''), curses.A_DIM)
+            lines, body = bag_sections(st, t, rows), max(1, h - 7)
+            at = next(j for j, ln in enumerate(lines) if ln[1] == sel and ln[0] == 'row')
+            top = 0 if at < body else max(0, min(max(top, at - body + 1), at, len(lines) - body))  # 구역 제목도 줄이라 화면 줄로 센다
+            for j, ln in enumerate(lines[top:top + body]):
+                if ln[0] == 'head':
+                    put(scr, 3 + j, 1, '─' * (w - 2), curses.A_DIM)
+                    put(scr, 3 + j, 1, fit(ln[1], w - 4) + ' ', curses.A_DIM)
+                    continue
+                key, c = rows[ln[1]]
+                btns.append((3 + j, 1, w - 1, ('bagitem', ln[1])))
+                text = ('▶ ' if ln[1] == sel else '  ') + cell(item_name(key), 22) + cell(fmt_tok(potion(st, t)) if key == 'potion' else str(c), 6, True) + ('  ' + ln[2] if wide else '')
+                put(scr, 3 + j, 1, cell(text, w - 2), curses.A_REVERSE if ln[1] == sel else curses.A_DIM if key.startswith('stone:') and ln[2] != L('쓰면 사라진다', 'used up') else 0)
+            key, use, pt = rows[sel][0], lines[at][2], potion(st, t)
+            list_foot(len(rows), '', [(L(f'물약 {fmt_tok(pt)} / {fmt_tok(POTION_MAX)} ', f'Potion {fmt_tok(pt)} / {fmt_tok(POTION_MAX)} ') + bar(pt / POTION_MAX, 16) + f' {int(100 * pt / POTION_MAX)}%', 0) if key == 'potion' else
+                                 (item_name(key) + f' · {use}', 0),
+                                 (L(f'한 번 진화에 {fmt_tok(STAGE_XP[0])} 또는 {fmt_tok(STAGE_XP[1])}', f'{fmt_tok(STAGE_XP[0])} or {fmt_tok(STAGE_XP[1])} per evolution') if key == 'potion' else '', curses.A_DIM)],
+                 L('품기 Enter', 'incubate Enter') if key.startswith('egg:') else L('누구에게 Enter', 'on whom Enter'), L('↑↓ 고르기', '↑↓ pick'))
         elif view == 'use' and ukey.startswith('egg:'):  # 가방 → 알 → 품을 종(egg_choices — F 이름·번호 찾기, 두 번 눌러 품기, 2026-12-07 사용자)
-            rows = egg_choices(st, int(ukey[4:]), query)
-            put(scr, 1, 1, msg or item_name(ukey) + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
-                                                    L(f' — 무엇을 품을까 · F 찾기{f" ({query})" if query else ""} · Enter', f' — hatch what? · F find{f" ({query})" if query else ""} · Enter')),
-                curses.A_BOLD if searching else curses.A_DIM)
-            body = h - 4
-            sel = max(0, min(sel, len(rows) - 1))
-            sel_n = len(rows)
-            top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
+            rows, km, free = egg_choices(st, int(ukey[4:]), query), int(ukey[4:]), EGG_MAX - len(st.get('eggs', []))
+            sel, sel_n, body = max(0, min(sel, len(rows) - 1)), len(rows), max(1, h - 7)
+            cnt, bag = st.get('egg_bag', {}).get(str(km), 0), collections.Counter(m['id'] for m in st['box'])
+            new = sum(1 for n in rows if n is not None and n not in st['caught'])
+            put(scr, 1, 1, L(f'찾기: {query}▏ · Enter 확정 · Esc 지우기', f'find: {query}▏ · Enter keep · Esc clear') if searching else
+                L(f'{km}km 알 {cnt}개', f'{km} km eggs ×{cnt}') + (L(f' · 새 종 {new}', f' · {new} new') if new else L(' · 모두 잡은 종', ' · all caught') if km != MYSTERY_KM else ''), curses.A_BOLD)
+            right = L(f'빈 부화 칸 {free}', f'{free} free')
+            if not searching:
+                put(scr, 1, w - 1 - memo_w(right), right, curses.A_DIM)
+            put(scr, 2, 3, L('번호 ', 'No.  ') + cell(L('이름', 'name'), 16) + cell(L('부화까지', 'hatches in'), 10, True) + cell(L('가방', 'bag'), 6, True), curses.A_DIM)
+            top = max(0, min(max(top, sel - body + 1), sel, len(rows) - body))
             for k, n in enumerate(rows[top:top + body]):
-                text = L('  전설·환상 중 무작위 — 부화해야 안다', '  A random legendary or mythical — hatch to see') if n is None else \
-                    f'  #{n:<4} {name(n)}' + (L('  · 잡음', '  · caught') if n in st['caught'] else '')
-                btns.append((2 + k, 1, w - 1, ('userow', top + k)))
-                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, curses.A_REVERSE if top + k == sel else 0)
-            note = (L(f'부화 칸이 다 찼다 ({EGG_MAX}/{EGG_MAX})', f'All {EGG_MAX} incubators are busy') if len(st.get('eggs', [])) >= EGG_MAX else
-                    L('찾는 포켓몬이 없다', 'No match') if not rows and query else
-                    L('이 단계에서 본 포켓몬이 없다', 'No seen species for this egg yet') if not rows else
-                    L(f'품으면 부화까지 {fmt_tok(egg_steps(rows[sel]) * EGG_STEP)}', f'Hatches after {fmt_tok(egg_steps(rows[sel]) * EGG_STEP)}'))
-            put(scr, h - 2 if rows else 2, 1, fit(note, w - 2), curses.A_DIM)  # 못 품는 까닭(칸이 다 참·고를 종 없음)이 먼저
-            x = button(h - 1, 1, L('품기', 'incubate'), 'use_sel')
-            button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
+                cur = top + k == sel
+                text = ('▶ ' if cur else '  ') + (L('전설·환상 중 무작위', 'a random legendary or mythical') if n is None else
+                    f'{n:04d} ' + cell(name(n), 16) + cell(fmt_tok(egg_steps(n) * EGG_STEP), 10, True) + cell(str(bag[n]), 6, True) + ('' if n in st['caught'] else L('  새 종', '  new')))
+                btns.append((3 + k, 1, w - 1, ('userow', top + k)))
+                put(scr, 3 + k, 1, cell(text, w - 2), (curses.A_REVERSE if cur else 0) | (0 if n is None or n in st['caught'] else curses.A_BOLD))
+            if not rows:
+                put(scr, 3, 1, L('찾는 포켓몬이 없다', 'No match') if query else L('이 단계에서 본 포켓몬이 없다', 'No seen species for this egg yet'), curses.A_DIM)
+            n = rows[sel] if rows else None
+            list_foot(len(rows), L(f'찾기 "{query}"', f'find "{query}"') if query and not searching else '', [
+                (L(f'{name(n) if n else "무작위"} — 부화까지 {fmt_tok(egg_steps(n) * EGG_STEP)} · 개체값 {100 * IV_FLOOR // 15}% 이상', f'{name(n) if n else "Random"} — hatches in {fmt_tok(egg_steps(n) * EGG_STEP)} · IV {100 * IV_FLOOR // 15}%+') if rows else '', 0),
+                (L(f'부화 칸이 다 찼다 — 가장 빠른 알 {fmt_tok(egg_lines(st, t)[0][3])} 남음', f'Incubators full — next free in {fmt_tok(egg_lines(st, t)[0][3])}') if free <= 0 else
+                 L(f'품으면 알 {cnt} → {cnt - 1}개 · 빈 부화 칸 {free} → {free - 1}', f'eggs {cnt} → {cnt - 1} · free incubators {free} → {free - 1}') if rows else '', curses.A_DIM)],
+                 (L('정말 품기 Enter', 'really incubate Enter') if confirm == ('use', ukey, n) else L('품기 Enter 두 번', 'incubate Enter ×2')) if rows and free > 0 else None, L('F 찾기', 'F find') if km != MYSTERY_KM else '')
         elif view == 'use':  # 가방 → 아이템 → 쓸 포켓몬(F 이름 찾기 — 자리 고르기와 같게, 2026-11-06 사용자)
             rows, pt = item_targets(st, ukey, query, ug), potion(st, t)
             pages = ukey in ('candy', 'potion')  # 진화 아이템은 ←→ 로 세대 쪽(2026-12-14 사용자)
@@ -3687,9 +3905,10 @@ def main(scr):
             put(scr, 1, 1, msg or item_name(ukey) + (f' {fmt_tok(pt)}' if ukey == 'potion' else '') + page + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
                                                     L(f' — 누구에게 · F 찾기{f" ({query})" if query else ""}{" · ←→ 세대" if pages else ""}', f' — on whom? · F find{f" ({query})" if query else ""}{" · ←→ gen" if pages else ""}')),
                 curses.A_BOLD if searching else curses.A_DIM)
-            table = pages and w >= 60  # 표 — 이름·레벨·개체값·진화하면·드는 양을 열로 맞추고 모자란 양을 적는다(2026-12-21 시안 A)
+            caps = ukey in ('cap', 'gcap')
+            table = (pages or caps) and w >= 60  # 표 — 이름·레벨·개체값·진화하면·드는 양을 열로 맞추고 모자란 양을 적는다(2026-12-21 시안 A)
             if table:
-                for x, text in ((3, L('이름', 'name')), (17, 'Lv'), (22, L('개체값', 'IV')), (30, L('진화하면', 'evolves to'))) + (((45, L('드는 양', 'cost')),) if ukey == 'potion' else ()):
+                for x, text in ((3, L('이름', 'name')), (17, 'Lv'), (22, L('개체값', 'IV')), (30, L('낮은 능력치', 'lowest IVs') if caps else L('진화하면', 'evolves to'))) + (((45, L('드는 양', 'cost')),) if ukey == 'potion' else ()):
                     put(scr, 2, x, text, curses.A_DIM)
             y0, body = (3, h - 6) if table else (2, h - 4)
             sel = max(0, min(sel, len(rows) - 1))
@@ -3704,10 +3923,10 @@ def main(scr):
                 text = (f'⚔ ' if i in st.get('team', []) else '♥ ' if i == st['partner'] else '  ') + ('◆' if mm.get('alpha') else '') + \
                     (bag_text(mm, max(10, w - 13 - memo_w(arrow))) + arrow + f'  {fmt_tok(cost)}' if cost else bag_text(mm, max(10, w - 7 - memo_w(arrow))) + arrow + ('' if ok else f'  · {why}'))
                 if table:
-                    cell = lambda t_, n_: fit(t_, n_) + ' ' * (n_ - memo_w(fit(t_, n_)))  # noqa: E731
+                    low = ' '.join(f'{L(STAT_KO[q_], STAT_EN[q_])}{v}' for v, q_ in sorted((v, q_) for q_, v in enumerate(iv_of(mm)))[:3])
                     text = ('⚔ ' if i in st.get('team', []) else '♥ ' if i == st['partner'] else '  ') + \
                         cell(('✨' if mm.get('shiny') else '') + ('◆' if mm.get('alpha') else '') + mon_name(mm), 13) + ' ' + cell(f'Lv{box_level(mm)}', 6) + cell(f'{iv_pct(mm):>3}%', 6) + \
-                        cell(' ' + arrow.strip(), 15) + (f' {fmt_tok(cost):>5}  ' + (L('가능', 'ready') if cost <= pt else L(f'{fmt_tok(cost - pt)} 부족', f'{fmt_tok(cost - pt)} short')) if cost else '')
+                        (' ' + low if caps else cell(' ' + arrow.strip(), 15)) + (f' {fmt_tok(cost):>5}  ' + (L('가능', 'ready') if cost <= pt else L(f'{fmt_tok(cost - pt)} 부족', f'{fmt_tok(cost - pt)} short')) if cost else '')
                 btns.append((y0 + k, 1, w - 1, ('userow', top + k)))
                 put(scr, y0 + k, 1, text.ljust(w - 2) if top + k == sel else text,  # 이로치는 금색 — 같은 종이 여럿이면 구별이 안 됐다(2026-12-09 사용자)
                     (gold if mm.get('shiny') else 0) | (curses.A_REVERSE if top + k == sel else 0) | (0 if ok and cost <= pt else curses.A_DIM))
@@ -3879,39 +4098,55 @@ def main(scr):
         elif view == 'badges':  # 2026-11-05 사용자: 체육관처럼 두 열 — 왼쪽 장식 중·분류, 오른쪽 그 분류의 훈장
             groups = medal_groups(st)
             bcat = max(0, min(bcat, len(groups) - 1))
-            lw = max(17, min(20, w // 3))  # '배틀·레이드 0/6' 이 잘리지 않게
-            rx = lw + 2
+            lw, narrow, body = 18, w < 56, max(1, h - 7)  # 좁으면 왼쪽 열을 접고 한 열씩
+            rx = 1 if narrow else lw + 3
             rw = w - rx - 1
-            body = h - 4
-            put(scr, 1, 1, msg or (L(f'훈장 {len(st["badges"])}/{len(BADGES)} · 장식 {len(st.get("showcase", []))}/{SHOWCASE_MAX} — '
-                                     + ('↑↓ · Enter 장식 넣기/빼기 · ← q' if bcol else '↑↓ · → 안으로 · q 돌아가기'),
-                                     f'Medals {len(st["badges"])}/{len(BADGES)} · shown {len(st.get("showcase", []))}/{SHOWCASE_MAX} — '
-                                     + ('↑↓ · Enter show/hide · ← q' if bcol else '↑↓ · → into it · q back'))), curses.A_DIM)
-            for k, (label, ids) in enumerate(groups):
-                cur = k == bcat
-                count = str(len(ids)) if k == 0 else f'{sum(1 for b in ids if owned(st, b))}/{len(ids)}'
-                text = ('▶ ' if cur else '  ') + fit(f'{label} {count}', lw - 3)
-                put(scr, 2 + k, 1, text.ljust(lw) if cur and not bcol else text, (curses.A_REVERSE if not bcol else curses.A_BOLD) if cur else 0)
-                btns.append((2 + k, 1, lw, ('medleft', k)))
-            ids = groups[bcat][1] if groups else []
-            sel = max(0, min(sel, len(ids) - 1))
-            sel_n = len(ids)
-            top = max(0, min(min(max(top, sel - body + 1), sel), len(ids) - body))
-            for k, b in enumerate(ids[top:top + body]):  # 받은 것은 날짜, 못 받은 것은 진행 · 📌 는 장식 중
-                cur, got = bcol and top + k == sel, owned(st, b)
-                goal = badge_goal(st, b)
-                note = (st['badges'].get(b) or st.get('gym', {}).get(b, '')) if got else (f'{min(goal[0], goal[1])}/{goal[1]}' if goal else L('아직', 'not yet'))
-                text = fit(('▶ ' if cur else '  ') + f'{badge_name(b)}  {note}' + (' 📌' if b in st.get('showcase', []) else ''), rw)
-                put(scr, 2 + k, rx, text.ljust(rw) if cur else text, (curses.A_REVERSE if cur else 0) | (0 if got else curses.A_DIM))
-                btns.append((2 + k, rx, w - 1, ('pin', b)))
-            if not ids:
-                put(scr, 2, rx, fit(L('장식한 것이 없다 — 분류에서 골라 Enter', 'Nothing shown — pick one in a category, Enter'), rw), curses.A_DIM)
-            # 커서가 놓인 훈장 그림은 오른쪽 열 목록 바로 아래에(2026-11-05 사용자) — 남은 줄이 모자라면 작게, 2줄도 안 되면 생략
-            ay = 2 + min(len(ids), body) + 1
-            arows = min(4, h - 2 - ay)
-            if bcol and ids and owned(st, ids[sel]) and arows >= 2:
-                art = badge_art(st, [ids[sel]], ay, rx + 2, arows)
-            button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
+            put(scr, 1, 1, L(f'훈장 {len(st["badges"])}/{len(BADGES)} · 장식 {len(st.get("showcase", []))}/{SHOWCASE_MAX}', f'Medals {len(st["badges"])}/{len(BADGES)} · shown {len(st.get("showcase", []))}/{SHOWCASE_MAX}'), curses.A_BOLD)
+            ids, picks, lists_ = groups[bcat][1], st.get('showcase', []), len(groups) - len({x for x, _ in groups} - {L('곧 받을 것', 'Next up'), L('장식 중', 'Showing'), L('받은 것', 'Earned')})
+            if not (narrow and bcol):
+                put(scr, 2, 3, L('분류', 'group'), curses.A_DIM)
+                gtop_ = max(0, min(bcat - body // 2, len(groups) - body))
+                for k, (label, gi) in enumerate(groups[gtop_:gtop_ + body], gtop_):
+                    cur = k == bcat
+                    count = str(len(gi)) if k < lists_ else f'{sum(1 for b in gi if owned(st, b))}/{len(gi)}'
+                    text = ('▶ ' if cur and not bcol else '● ' if cur else '  ') + cell(label, lw - 7) + cell(count, 5, True)
+                    put(scr, 3 + k - gtop_, 1, text, (curses.A_REVERSE if not bcol else curses.A_BOLD) if cur else 0)
+                    btns.append((3 + k - gtop_, 1, 1 + lw, ('medleft', k)))
+            if not narrow or bcol:
+                put(scr, 2, rx + 2, L('훈장', 'medal') if not narrow else groups[bcat][0], curses.A_DIM)
+                right = L('받은 날 · 진행', 'earned · progress')
+                put(scr, 2, w - 1 - memo_w(right), right, curses.A_DIM)
+                sel, sel_n = max(0, min(sel, len(ids) - 1)), len(ids)
+                arows = min(STAGE_ROWS, body - 7)  # 훈장 그림은 늘 목록 아래 같은 줄에 — 고를 때마다 자리가 바뀌었다
+                lb = body - arows - 1 if arows >= 3 else body
+                top = max(0, min(max(top, sel - lb + 1), sel, len(ids) - lb)) if bcol else 0
+                for k, b in enumerate(ids[top:top + lb]):  # 받은 것은 날짜, 못 받은 것은 진행 · 📌 는 장식 중
+                    cur, got, goal = bcol and top + k == sel, owned(st, b), badge_goal(st, b)
+                    note = (L('자동', 'auto') if b.startswith('gen') else '📌' if b in picks else '') + '  ' + (st['badges'].get(b) or st.get('gym', {}).get(b, '')) if got else \
+                        (bar(goal[0] / goal[1], 7) + ' ' if rw >= 36 else '') + cell(f'{min(goal[0], goal[1])}/{goal[1]}', 7, True) if goal else L('아직', 'not yet')
+                    put(scr, 3 + k, rx, ('▶ ' if cur else '  ') + cell(badge_name(b), rw - 3 - memo_w(note)) + ' ' + note, (curses.A_REVERSE if cur else 0) | (0 if got else curses.A_DIM))
+                    btns.append((3 + k, rx, w - 1, ('pin', b)))
+                if top + lb < len(ids):
+                    put(scr, 3 + lb, rx + 2, L(f'▼ {len(ids) - top - lb}개 더', f'▼ {len(ids) - top - lb} more'), curses.A_DIM)
+                if not ids:
+                    put(scr, 3, rx + 2, fit(L('아직 없다', 'nothing yet'), rw - 2), curses.A_DIM)
+                if bcol and ids and owned(st, ids[sel]) and arows >= 3:
+                    art = badge_art(st, [ids[sel]], h - 4 - arows, rx + 2, arows)
+            if bcol and ids:
+                b = ids[sel]
+                goal, full = badge_goal(st, b), len(picks) >= SHOWCASE_MAX
+                say = L('메인 첫 줄에 자동으로 걸린다', 'shows on the main screen by itself') if b.startswith('gen') else \
+                    (L('메인 둘째 줄에 걸려 있다', 'showing on the main screen') if b in picks else L('메인 둘째 줄에 걸 수 있다', 'can show on the main screen')) if owned(st, b) else \
+                    L(f'{goal[1] - goal[0]} 남았다', f'{goal[1] - goal[0]} to go') if goal and goal[1] > goal[0] else L('아직 받지 않았다', 'not earned yet')
+                can = owned(st, b) and not b.startswith('gen') and (b in picks or not full)
+                list_foot(len(ids), '', [(f'{badge_name(b)} · {say}', 0), (L('빈자리 없음 — 📌 를 하나 내리면 걸 수 있다', 'No room — take one 📌 down first') if full and b not in picks else
+                                                                      L(f'걸린 것 {len(picks)} · 빈자리 {SHOWCASE_MAX - len(picks)}', f'{len(picks)} shown · {SHOWCASE_MAX - len(picks)} free'), curses.A_DIM)],
+                     (L('내리기 Enter·P', 'take down Enter·P') if b in picks else L('걸기 Enter·P', 'show Enter·P')) if can else None, L('← 분류', '← groups'))
+            else:
+                list_foot(0, '', [(L('진행률이 높은 셋 · 지금 열린 세대에서 받을 수 있는 것', 'The three closest ones you can earn now') if groups[bcat][0] == L('곧 받을 것', 'Next up') else
+                              L('메인 화면에 걸어 둔 훈장과 배지', 'Medals and badges on your main screen') if groups[bcat][0] == L('장식 중', 'Showing') else
+                              L(f'{groups[bcat][0]} · 받은 것 {sum(1 for b in ids if owned(st, b))}', f'{groups[bcat][0]} · {sum(1 for b in ids if owned(st, b))} earned'), curses.A_DIM)],
+                     L('안으로 Enter', 'open Enter') if ids else None, L('↑↓ 분류', '↑↓ groups'))
         elif view == 'gyms':  # 2026-11-05 사용자 설계: 왼쪽 레이드 · 배틀 타워 · 세대들, 오른쪽에 고른 세대의 관·사천왕
             left = gym_left(st)
             body = h - 4
@@ -4160,10 +4395,12 @@ def main(scr):
                 put(scr, h - 1, w - 1 - memo_w(fxl), fxl, curses.A_DIM)
         elif view == 'info':
             art = draw_info(scr, st, info, h, w, gold)
-            if info in DEX or info in SPECIALS:
-                put(scr, h - 2, 1, research_text(st, info), curses.A_BOLD if research_done(st, info) else curses.A_DIM)
             x = button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
             put(scr, h - 1, x, L('←→ 앞뒤 포켓몬', '←→ prev/next'), curses.A_DIM)
+            ids = dex_page(st, dg, query, dmiss)
+            if info in ids:
+                pos = f'{ids.index(info) + 1} / {len(ids)}'
+                put(scr, h - 1, w - 1 - memo_w(pos), pos, curses.A_DIM)
         elif view == 'change':  # 가방 F — 바꿀 모습 고르기(합체·메가진화·거다이맥스·원시회귀·울트라버스트)
             opts = change_options(st, chg) if chg is not None and chg < len(st['box']) else []
             base_m = st['box'][chg]
@@ -4271,85 +4508,66 @@ def main(scr):
                 para(scr, 3 + len(TRADES), L(f'지금: 몬스터볼 {st["balls"]} · 슈퍼볼 {st["super"]} · 하이퍼볼 {st["hyper"]} · 마스터볼 {st["master"]} · BP {st.get("bp", 0)}',
                                              f'Now: Poké {st["balls"]} · Great {st["super"]} · Ultra {st["hyper"]} · Master {st["master"]} · BP {st.get("bp", 0)}'), rw + rx, curses.A_DIM, rx)
             button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
-        elif view == 'dex' and dg == GENS + 2:  # 도감 마지막 쪽 — 특수 모습(메가진화·거다이맥스·원시회귀·울트라버스트)
-            have_sp, og, items = st.get('specials', []), opened_gen(st), st.get('items', {})  # made 라 부르면 made() 를 가려 [박사에게]가 꺼졌다
-            rows = []
-            for p, (s_, kind, g, *_) in SPECIALS.items():
-                key = f'stone:{p}'  # 거다이맥스도 모습마다(2026-11-12)
-                rows.append((p, ('● ' if p in have_sp else '  ') + f'{s_:04d} ' + name(p) + (' ★' if p in st.get('researched', []) else '')
-                             + ('' if p in have_sp else '   · ' + (
-                    L(f'{g}세대가 열리면', f'opens with Gen {g}') if og < g else L(f'{item_name(key)} {items.get(key, 0)}개', f'{item_name(key)} ×{items.get(key, 0)}')))))
-            put(scr, 1, 1, L(f'◀ 특수 모습 {len(have_sp)}/{len(SPECIALS)}   ● 만듦', f'◀ Special forms {len(have_sp)}/{len(SPECIALS)}   ● made'), curses.A_DIM)
-            body = h - 3
-            sel = max(0, min(sel, len(rows) - 1))
-            sel_n = len(rows)
-            top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
-            for k, (p, text) in enumerate(rows[top:top + body]):
-                btns.append((2 + k, 1, w - 1, ('info', p)))
-                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, (gold if has_shiny(st, p) else 0) | (curses.A_REVERSE if top + k == sel else 0))
-            x = button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
-            put(scr, h - 1, x, L('↑↓ 이동 · Enter 상세 · ← 리전폼', '↑↓ move · Enter details · ← regional'), curses.A_DIM)
-        elif view == 'dex' and dg > GENS:  # 도감 리전폼 쪽
-            top_g = opened_gen(st) if wild_pool(st) else GENS + 1
-            rows = [(p, ('● ' if p in st['forms'] else '○ ' if p in st['forms_seen'] else '  ')
-                     + f'{sp:04d} ' + (name(p) if p in st['forms_seen'] else L(REGION[ident.split('-')[0]][0], REGION[ident.split('-')[0]][1]) + ' ???')
-                     + ('' if p in st['forms'] else '   · ' + (
-                         L(f'{gen(sp)}세대를 넘기면 나온다', f'appears once Gen {gen(sp)} is behind you') if gen(sp) >= top_g else
-                         L('이전 세대 탐색 · 하이퍼볼·마스터볼', 'earlier-gen explore · Ultra/Master') if DEX[sp][5] else
-                         L('이전 세대 탐색', 'earlier-gen explore'))))
-                    for p, (sp, ident) in FORMS.items()]
-            put(scr, 1, 1, L(f'◀ 리전폼 {len(st["forms"])}/{len(FORMS)} ▶   ● 잡음 ○ 봄',
-                              f'◀ Regional forms {len(st["forms"])}/{len(FORMS)} ▶   ● caught ○ seen'), curses.A_DIM)
-            body = h - 4
-            sel = max(0, min(sel, len(rows) - 1))
-            sel_n = len(rows)
-            top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
-            for k, (p, text) in enumerate(rows[top:top + body]):
-                if p in st['forms_seen']:
-                    btns.append((2 + k, 1, w - 1, ('info', p)))
-                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, (gold if has_shiny(st, p) else 0) | (curses.A_REVERSE if top + k == sel else 0))
-            ready = sum(1 for p, (sp, _) in FORMS.items() if gen(sp) < top_g and p not in st['forms'])
-            put(scr, h - 2, 1, L(f'이전 세대 탐색(5번 중 1번)에서 나온다 · 지금 나올 수 있는 폼 {ready}',
-                                 f'They show up in earlier-generation explores (1 in 5) · {ready} can appear now')[:w - 2], curses.A_DIM)
-            x = button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
-            put(scr, h - 1, x, L('↑↓ 이동 · Enter 상세 · ←→ 세대·특수 모습', '↑↓ move · Enter details · ←→ generation/special'), curses.A_DIM)
-        else:
-            open_gen = opened_gen(st)
-            rows = [(n, ('● ' if n in st['caught'] else '○ ' if n in st['seen'] else '  ')
-                     + f'{n:04d} ' + (name(n) if n in st['seen'] else '???') + (' ★' if n in st.get('researched', []) else '')
-                     + ('' if n in st['caught'] else '   · ' + dex_hint(st, n))) for n in dex_ids(st, dg, query if dg == 0 else '')] if dg <= open_gen else []
-            page = set(dex_ids(st, dg))  # 찾기와 상관없이 이 쪽의 종 — 숫자 세기
-            have, done_r = len(page & set(st['caught'])), len(page & set(st.get('researched', [])))
-            put(scr, 1, 1, L(f'◀ {f"전체 1~{open_gen}세대" if dg == 0 else f"{dg}세대"} 도감 {have}/{len(page)} ▶ ★연구 {done_r}  ● 잡음 ○ 봄',  # 전체는 열린 세대까지
-                              f'◀ {f"Gen 1-{open_gen}" if dg == 0 else f"Gen {dg}"} Pokédex {have}/{len(page)} ▶ ★research {done_r}  ● caught ○ seen'), curses.A_DIM)
-            body = h - 4
-            if rows:
-                sel = max(0, min(sel, len(rows) - 1))
-                sel_n = len(rows)
-                top = min(max(top, sel - body + 1), sel)  # 커서가 화면 안에 있게
-            top = max(0, min(top, len(rows) - body))
-            for k, (key, text) in enumerate(rows[top:top + body]):
-                if key in st['seen']:
-                    btns.append((2 + k, 1, w - 1, ('info', key)))
-                attr = (gold if key in st['shiny'] else 0) | (curses.A_REVERSE if top + k == sel else 0)  # 이로치를 잡은 종은 도감에서도 금색
-                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, attr)
-            if not rows:
-                put(scr, 2, 1, L(f'"{query}" — 찾는 포켓몬이 없습니다.', f'"{query}" — no match.') if dg == 0 else
-                    L(f'잠김 — {dg - 1}세대: 도감 100%, 또는 챔피언·야생 전부·도감 90%', f'Locked — Gen {dg - 1}: dex 100%, or champion + all wild + 90%'))
-            if dg == 0 and (searching or query):
-                put(scr, h - 2, 1, fit(L(f'찾기: {query}▏ · Enter 확정 · Esc 지우기', f'find: {query}▏ · Enter keep · Esc clear') if searching else
-                                       L(f'찾기 "{query}" — {len(rows)}마리 · F 고치기', f'find "{query}" — {len(rows)} · F edit'), w - 2),
-                    curses.A_BOLD if searching else curses.A_DIM)
-            elif rows:
-                put(scr, h - 2, 1, fit(dex_summary(st, dg), w - 2), curses.A_DIM)
-            x = button(h - 1, 1, L('돌아가기 q', 'back q'), 'back')
-            put(scr, h - 1, x, L('↑↓ 이동 · Enter 자세히 · F 찾기 · ←→ 세대', '↑↓ move · Enter details · F find · ←→ generation') if dg == 0 else
-                L('↑↓ 이동 · Enter 자세히 · ←→ 세대', '↑↓ move · Enter details · ←→ generation'), curses.A_DIM)
+        else:  # 도감 — 전체 · 세대 · 리전폼 · 특수 모습이 모두 같은 표(2026-12-22 시안 A)
+            og, pages = opened_gen(st), dex_pages(st)
+            dg = dg if dg in pages else 0
+            ids, pool = dex_page(st, dg, query, dmiss), dex_page(st, dg)  # pool 은 찾기·Tab 과 상관없이 이 쪽 전부 — 숫자 세기
+            have = sum(have_kind(st, n) for n in pool)
+            done_r = len(set(pool) & set(st.get('researched', [])))
+            title = L('전체', 'All') if dg == 0 else L('리전폼', 'Regional') if dg == GENS + 1 else L('특수 모습', 'Special') if dg == GENS + 2 else L(f'{dg}세대', f'Gen {dg}')
+            head = f'{"◀" if dg != pages[0] else " "} {title} {"▶" if dg != pages[-1] else " "}  ' + (L(f'{"만듦" if dg == GENS + 2 else "잡음"} {have}/{len(pool)}', f'{have}/{len(pool)}') if pool else '')
+            tab = (L(f' 모두 [못 가진 것 {len(pool) - have}] Tab', f' all [missing {len(pool) - have}] Tab') if dmiss else L(f'[모두] 못 가진 것 {len(pool) - have}  Tab', f'[all] missing {len(pool) - have}  Tab'))
+            if searching:
+                put(scr, 1, 1, L(f'찾기: {query}▏ · Enter 확정 · Esc 지우기', f'find: {query}▏ · Enter keep · Esc clear'), curses.A_BOLD)
+            else:
+                if done_r and memo_w(head + f' · ★ {done_r}' + tab) <= w - 4:
+                    head += f' · ★ {done_r}'
+                put(scr, 1, 1, head, curses.A_BOLD)
+                if pool:
+                    tab = tab if memo_w(head + tab) <= w - 4 else L('[못 가진 것] Tab', '[missing] Tab') if dmiss else L('[모두] Tab', '[all] Tab')
+                    x = w - 1 - memo_w(tab)
+                    put(scr, 1, x, tab, curses.A_BOLD if dmiss else curses.A_DIM)
+                    btns.append((1, x, w - 1, 'dexmiss'))
+            wide, body, y0 = w >= 56, max(1, h - 7), 3
+            put(scr, 2, 5, L('번호 ', 'No.  ') + cell(L('이름', 'name'), 15 if wide else 12) + (cell(L('가방', 'bag'), 5, True) if wide else '') + '  ' + L('다음 할 일', 'next'), curses.A_DIM)
+            sel, sel_n = max(0, min(sel, len(ids) - 1)), len(ids)
+            top = max(0, min(max(top, sel - body + 1), sel, len(ids) - body))
+            bag = collections.Counter(m['id'] for m in st['box'])  # 한 번만 — 줄마다 가방을 훑으면 1,000×1,000
+            shinies = set(st['shiny']) | {m['id'] for m in st['box'] if m.get('shiny')}
+            for k, n in enumerate(ids[top:top + body]):  # 글은 보이는 줄만 만든다
+                cur, got = top + k == sel, have_kind(st, n)
+                nm = name(n) if have_seen(st, n) or n in SPECIALS else (L(*REGION[FORMS[n][1].split('-')[0]]) + ' ???') if n in FORMS else '???'
+                text = ('▶ ' if cur else '  ') + ('● ' if got else '○ ' if have_seen(st, n) else '  ') + f'{sp(n):04d} ' + cell(nm, 15 if wide else 12) + \
+                    (cell(str(bag[n]) if got else '', 5, True) if wide else '') + '  '
+                attr = (curses.A_REVERSE if cur else 0) | (0 if got else curses.A_BOLD)
+                put(scr, y0 + k, 1, cell(text, w - 2), attr | (gold if n in shinies else 0))  # 이로치를 잡은 종은 도감에서도 금색
+                todo = dex_todo(st, n, bag)
+                while memo_w(todo) > w - 2 - memo_w(text) and ' · ' in todo:  # 좁으면 뒤 조각부터 뺀다 — 아래 두 줄에 다 있다
+                    todo = todo.rsplit(' · ', 1)[0]
+                put(scr, y0 + k, 1 + memo_w(text), fit(todo, w - 2 - memo_w(text)), attr if cur or not got else curses.A_DIM)
+                btns.append((y0 + k, 1, w - 1, ('info', n)))
+            if not ids:
+                para(scr, 3, L(f'"{query}" — 찾는 포켓몬이 없다.', f'"{query}" — no match.') if query else gen_block(st, dg - 1) if og < dg <= GENS else
+                     L('이 쪽은 다 모았다!', 'All collected on this page!'), w)
+            note = L(f'찾기 "{query}" {len(ids)}마리', f'find "{query}" {len(ids)}') if query else '' if not pool else dex_summary(st, dg) if dg <= GENS and have < len(pool) else \
+                L(f'지금 나올 수 있는 폼 {sum(1 for n in pool if not have_kind(st, n) and gen(FORMS[n][0]) < og)}', f'{sum(1 for n in pool if not have_kind(st, n) and gen(FORMS[n][0]) < og)} can appear now') if dg == GENS + 1 else ''
+            lines = []
+            if ids:
+                n = ids[sel]
+                who = f'{sp(n):04d} ' + (name(n) if have_seen(st, n) or n in SPECIALS else '???')
+                ways = dex_ways(st, n, bag)
+                mine = [m for m in st['box'] if m['id'] == n]
+                lines = [(who + ' · ' + (ways[0][1] if not have_kind(st, n) else form_note(n) if n in FORMS else L('★ 연구 완료', '★ Research done') if research_done(st, n) else research_text(st, n)), 0),
+                         (' · '.join(x[1] for x in ways[1:]) if not have_kind(st, n) else L(f'가방에 {len(mine)}마리 · 가장 높은 Lv{max(map(box_level, mine))} · 개체값 {max(map(iv_pct, mine))}%', f'{len(mine)} in bag · top Lv{max(map(box_level, mine))} · IV {max(map(iv_pct, mine))}%') if mine else
+                          L('가방에는 없다', 'none in the bag'), curses.A_DIM)]
+            list_foot(len(ids), note, lines, L('자세히 Enter', 'details Enter') if ids else None, L('←→ 세대 · F 찾기', '←→ gen · F find'))
         acts = [b[3] for b in navbtns]
-        if focus not in acts:  # 처음이거나 그 버튼이 사라졌으면 — 메인은 풀숲 탐색, 그 밖엔 돌아가기·닫기가 아닌 첫 버튼
+        if 'enter' in acts:  # 목록 화면 — 첫 버튼이 늘 Enter 가 하는 일
+            focus = 'enter'
+        elif focus not in acts:  # 처음이거나 그 버튼이 사라졌으면 — 메인은 풀숲 탐색, 그 밖엔 돌아가기·닫기가 아닌 첫 버튼
             focus = next(a for a in ('encounter', 'explore') if a in acts) if view in ('main', 'got', 'opened') and {'encounter', 'explore'} & set(acts) else next((a for a in acts if a not in ('back', 'close')), acts[0] if acts else None)
         for by, bx, _, a, text in navbtns:
-            if a == focus and view not in ('gyms', 'trade', 'badges'):  # 체육관·교환·훈장은 키가 두 열 목록을 움직이니 아래 버튼은 고른 것처럼 보이지 않게(마우스로만)
+            if a == focus and view not in ('gyms', 'trade', 'info') and not (view in ('dex', 'badges') and a == 'back'):  # 체육관·교환·훈장은 키가 두 열 목록을 움직이니 아래 버튼은 고른 것처럼 보이지 않게(마우스로만)
                 for j, line in enumerate(text if isinstance(text, list) else [text]):  # 상자 버튼은 글 줄마다
                     put(scr, by + j, bx, line, curses.A_BOLD | curses.A_REVERSE)
         if _gfx._six['key'] is not None and (not art or art[0] != 'six' or _gfx._six['key'] != art[3]):
@@ -4410,6 +4628,8 @@ def main(scr):
         if key != -1 and time.time() < hush:  # 화면이 막 바뀌었다 — 앞 화면에 누른 연타를 버린다
             key = -1
         step = WHEEL_STEP if wheel else 1
+        if key == curses.KEY_MOUSE and mb & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED) and any(a == 'enter' and my == by and x0 <= mx < x1 for by, x0, x1, a in btns):
+            key = ord('\n')  # 목록 화면의 첫 버튼 = Enter
         if view == 'found' and key in (ord('q'), 27):  # 만남을 버리지 않게 — q 도 배틀로
             key = ord('\n')
         if view == 'fight' and key in (ord('x'), ord('X')):  # 연출 단계 — PC 설정 battle_fx: 자동 → 전체 → 끔
@@ -4459,7 +4679,7 @@ def main(scr):
                 query, sel, top, act = query[:-1], 0, 0, None
             elif typed_char(key):  # 방향키 같은 curses 특수키(KEY_MIN~KEY_MAX)는 글자가 아니다 — 전엔 검색어로 들어갔다
                 query, sel, top, act = query + chr(key), 0, 0, None
-        elif (view in ('slotpick', 'use') or view == 'dex' and dg == 0) and key in (ord('f'), ord('F')):  # F 찾기 — 도감은 전체 쪽에서만
+        elif view in ('slotpick', 'use', 'dex') and key in (ord('f'), ord('F')):  # F 찾기
             searching, act, key = True, None, -1
         elif view == 'slotpick':  # 평소 — 방향키 줄 이동 · Enter 넣기 · Tab 정렬 · q/Esc 돌아가기
             if key == 9:
@@ -4527,10 +4747,10 @@ def main(scr):
             elif key in (ord('q'), 27) and tcol:
                 tcol, act, confirm, msg, key = 0, None, None, '', -1
             elif key in (ord('\n'), ord('\r'), curses.KEY_ENTER):
-                if tm == 1:
+                if not tcol:  # 왼쪽 메뉴의 Enter 는 안으로 들어가기만 — 중복 정리가 목록을 안 보고 두 번에 수백 마리를 보냈다(2026-12-22)
+                    tcol, sel, top, act, confirm = int(tm != 1 or bool(tidy_targets(st))), 0, 0, None, None
+                elif tm == 1:
                     act = 'tidy'
-                elif not tcol:
-                    tcol, sel, top, act = 1, 0, 0, None
                 else:
                     act = 'send' if tm == 0 else ('fexch', sel) if tm == 3 else ('swap', max(0, min(sel, len(TRADES) - 1)))
                 key = -1
@@ -4539,16 +4759,19 @@ def main(scr):
         if view == 'use' and ukey in ('candy', 'potion') and key in (curses.KEY_LEFT, curses.KEY_RIGHT):  # 세대 쪽 — 찾기는 지운다(도감처럼)
             ug, top, sel, query, searching, confirm, key = (ug + (1 if key == curses.KEY_RIGHT else -1)) % (opened_gen(st) + 1), 0, 0, '', False, None, -1
         if view == 'dex' and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
-            dg, top, sel = max(0, min(GENS + 1 + bool(SPECIALS), dg + (1 if key == curses.KEY_RIGHT else -1))), 0, 0  # 0 은 전체, 뒤의 두 쪽은 리전폼 · 특수 모습
-            query, searching = '', False  # 찾기는 전체 쪽에만 — 쪽을 바꾸면 지운다
-        elif view == 'info' and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
-            seen = list(SPECIALS) if info in SPECIALS else \
-                list(FORMS) if info in FORMS else \
-                [n for n in DEX if gen(n) == gen(info)]  # 같은 세대(리전폼은 리전폼) 전부 앞뒤로 — 못 본 것은 실루엣(2026-11-11)
-            info = seen[(seen.index(info) + (1 if key == curses.KEY_RIGHT else -1)) % len(seen)]
+            pages = dex_pages(st)
+            dg, top, sel = pages[max(0, min(len(pages) - 1, (pages.index(dg) if dg in pages else 0) + (1 if key == curses.KEY_RIGHT else -1)))], 0, 0
+            query, searching = '', False  # 쪽을 바꾸면 찾기는 지운다
+        elif view == 'info' and key in (curses.KEY_LEFT, curses.KEY_RIGHT):  # 들어온 목록 그대로 앞뒤로 — 나가면 커서가 보던 종에 있다(2026-12-22 사용자)
+            ids = dex_page(st, dg, query, dmiss)
+            if info in ids:
+                sel = (ids.index(info) + (1 if key == curses.KEY_RIGHT else -1)) % len(ids)
+                info = ids[sel]
         elif view == 'trainer' and key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):  # 넘칠 때 줄을 굴린다 — 끝은 그릴 때 맞춘다
             top = max(0, top + {curses.KEY_UP: -step, curses.KEY_DOWN: step, curses.KEY_PPAGE: 6 - h, curses.KEY_NPAGE: h - 6}[key])
         elif lists and key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
+            if view in ('bag', 'use', 'badges'):  # 줄을 옮기면 앞 줄의 결과·확인 문구를 지운다
+                msg, confirm = '', None
             sel = list_step(sel, sel_n, key, step, h - 4)
         elif view == 'wild' and key in (curses.KEY_UP, curses.KEY_DOWN):  # ↑↓ 는 던질 볼을 바로 바꾼다, ←→ 는 던지기·도망(2026-11-10 사용자)
             ball_pick, msg = wild_ball_step(st, default_ball(st, ball_pick), key), ''
@@ -4557,14 +4780,8 @@ def main(scr):
         elif key in (curses.KEY_LEFT, curses.KEY_RIGHT, curses.KEY_UP, curses.KEY_DOWN):
             focus = (move_geo if view in ('main', 'wild') else move_focus)(navbtns, focus, key)
         if key in (ord('\n'), ord('\r'), curses.KEY_ENTER):
-            if view == 'dex' and dg == GENS + 2:
-                p = list(SPECIALS)[min(sel, len(SPECIALS) - 1)] if SPECIALS else None  # 자료를 못 받았으면 빈 쪽
-                act = ('info', p) if p else None  # 못 만든 모습도 실루엣으로(일반 도감처럼)
-            elif view == 'dex' and dg > GENS:
-                p = list(FORMS)[min(sel, len(FORMS) - 1)] if FORMS else None
-                act = ('info', p) if p else None  # 못 본 리전폼도 실루엣으로
-            elif view == 'dex':
-                ids = dex_ids(st, dg, query if dg == 0 else '')
+            if view == 'dex':
+                ids = dex_page(st, dg, query, dmiss)
                 act = ('info', ids[min(sel, len(ids) - 1)]) if ids else None  # 못 본 포켓몬도 실루엣으로
             elif view == 'slotpick':
                 act = ('pickrow', sel)
@@ -4608,6 +4825,10 @@ def main(scr):
             focus = act if act in acts else focus
             if isinstance(act, tuple) and act[0] in ('userow', 'chg'):  # 두 번 눌러 확정하는 줄 — 커서도 클릭한 줄로(클릭 뒤 Enter 가 커서 줄을 골랐다, 2026-12-11)
                 sel = act[1] if act[0] == 'userow' or chg_from != 'use' else chg_only.index(act[1]) if act[1] in chg_only else sel
+        if view == 'dex' and (act == 'dexmiss' or key == 9):  # Tab — 모두 ↔ 못 가진 것. 고르던 종이 남아 있으면 커서도 그대로
+            ids, dmiss, act = dex_page(st, dg, query, dmiss), not dmiss, None
+            n, new = ids[min(sel, len(ids) - 1)] if ids else None, dex_page(st, dg, query, dmiss)
+            sel, top = new.index(n) if n in new else 0, 0
         if act == 'sort' and view == 'trade':
             bag_sort, top, sel, msg = (bag_sort + 1) % len(SORTS), 0, 0, ''
             _lang.put('bag_sort', bag_sort)  # PC 설정에 — 다시 열어도 그 정렬
@@ -4683,9 +4904,9 @@ def main(scr):
                                   f'Swapped {ball_name(src, cost)[1]} for {ball_name(dst, 1)[1]}! (now {st[dst]})') if ok else \
                 L(f'{ball_name(src, cost)[0]}가 있어야 바꿀 수 있다 (지금 {st.get(src, 0)})', f'You need {ball_name(src, cost)[1]} (have {st.get(src, 0)})')
             act = None
-        if act == 'badges' and view == 'main':  # 장식한 게 있으면 '장식 중'부터, 없으면 첫 분류(포획)부터
+        if act == 'badges' and view == 'main':  # 맨 위 묶음(곧 받을 것)부터 — 셋 다 비었으면 첫 분류
             view, top, sel, msg, bcol = 'badges', 0, 0, '', 0
-            bcat = 0 if any(owned(st, b) for b in st.get('showcase', [])) else 1
+            bcat = next((k for k, (_, ids) in enumerate(medal_groups(st)) if ids), 0)
         if act == 'gyms' and view in ('main', 'opened'):
             if BATTLE is None:  # 처음 — 종족값·타입·상성을 받아 온다
                 put(scr, 1, 1, L('PokeAPI 에서 배틀 데이터를 받는 중…', 'Downloading battle data from PokeAPI…'), curses.A_DIM)
@@ -4721,7 +4942,7 @@ def main(scr):
                 if confirm != ('use', ukey, n) and len(st.get('eggs', [])) < EGG_MAX:  # 되돌릴 수 없으니 한 번 더
                     confirm = ('use', ukey, n)
                     msg = L(f'{km}km 알을 품을까 — 한 번 더 누르면 품는다', f'Incubate the {km} km egg? Press again') if n is None else \
-                        L(f'{km}km 알로 {name(n)}(을)를 품을까 — 한 번 더 누르면 품는다', f'Incubate {name(n)} from a {km} km egg? Press again')
+                        L(f'{km}km 알로 {name(n)}{jo(name(n), "을", "를")} 품을까 — 한 번 더 누르면 품는다', f'Incubate {name(n)} from a {km} km egg? Press again')
                 else:
                     confirm, why = None, incubate(st, km, n, t)
                     msg = why or (L(f'{km}km 알을 품기 시작했다!', f'Started incubating the {km} km egg!') if n is None else
@@ -4789,7 +5010,7 @@ def main(scr):
             view, battle_now, msg, act = 'fight', found['b'], '', None
             scr.timeout(600)  # 기록을 한 줄씩 — 체육관 배틀과 같게
         if isinstance(act, tuple) and act[0] == 'dexgen':
-            view, dg, sel, top, msg, query, searching, act = 'dex', act[1], 0, 0, '', '', False, None
+            view, dg, sel, top, msg, query, searching, dmiss, act = 'dex', act[1], 0, 0, '', '', False, False, None
         if view == 'wild' and isinstance(act, tuple) and act[0] == 'ball':
             can = dict((kind, c) for kind, _, c in ball_choices(st)) if st['wild'] else {}
             if can.get(act[1]):
@@ -4880,7 +5101,7 @@ def main(scr):
                 scr.timeout(600)  # 기록을 한 줄씩 — getkey 는 이 값을 따른다(빠뜨리면 키를 누를 때까지 멈춘다)
         if act in ('dex', 'box', 'trade'):
             view, top, dg, msg, sel = 'bag' if act == 'box' else act, 0, 0, '', 0  # 가방은 아이템 화면(2026-11-05) · 도감은 전체 쪽부터(2026-11-26 사용자)
-            query, searching = '', False
+            query, searching, dmiss = '', False, False
             tm, tcol, tidy_skip = 0, 0, set()
         elif isinstance(act, tuple) and act[0] == 'medleft':  # 훈장 왼쪽 열 클릭 — 그 분류로
             bcat, bcol, sel, top, msg = act[1], 0, 0, 0, ''
@@ -4936,6 +5157,8 @@ def main(scr):
             save(st)
         elif isinstance(act, tuple) and act[0] == 'info':
             view, info = 'info', act[1]
+            ids = dex_page(st, dg, query, dmiss)
+            sel = ids.index(info) if info in ids else sel  # 클릭으로 들어가도 돌아오면 그 줄
         elif view in ('main', 'wild', 'got', 'opened') and act in ('explore', 'throw', 'super', 'hyper', 'master', 'cherish', 'run'):
             if act == 'explore' and view == 'got' and opened_gen(st) > st.get('gen_seen', 9):
                 view = 'main'  # 방금 포획으로 새 세대가 열렸다 — 탐색보다 축하 화면이 먼저(메인에 들어서면 뜬다)
@@ -6438,10 +6661,19 @@ def selftest():
     # 훈장 분류 — 맨 위 '장식 중', 모든 훈장이 한 분류에 한 번씩, 장식한 체육관 배지도 '장식 중'에
     mg = new_state(); mg['badges'] = {'catch_ball': 'd'}; mg['gym'] = {'gym:1-0': 'd'}; mg['showcase'] = ['catch_ball', 'gym:1-0']
     grps = medal_groups(mg)
-    assert dict(grps)[L('포획', 'Catches')] == ['catch_ball', 'catch_super', 'catch_hyper', 'catch_master']
-    assert dict(grps)[L('볼', 'Balls')] == ['trade_poke', 'trade_super', 'trade_hyper', 'trade_master', 'trade_bp']
-    assert grps[0][1] == ['catch_ball', 'gym:1-0'] and sorted(b for _, ids in grps[1:] for b in ids) == sorted(b for b, _, _, _ in BADGES)
-    assert grps[1][1][0] == 'catch_ball' and all(len(ids) for _, ids in grps[1:])
+    assert dict(grps)[L('볼 던지기', 'Throws')] == ['catch_ball', 'catch_super', 'catch_hyper', 'catch_master']
+    assert dict(grps)[L('볼 교환', 'Ball swaps')] == ['trade_poke', 'trade_super', 'trade_hyper', 'trade_master', 'trade_bp']
+    assert grps[0] == (L('곧 받을 것', 'Next up'), ['conquer1']) and grps[1][1] == ['catch_ball', 'gym:1-0'] and grps[2][1] == ['catch_ball']
+    assert sorted(b for _, ids in grps[3:] for b in ids) == sorted(b for b, _, _, _ in BADGES) and medal_groups(new_state())[0][1] == []
+    # 도감 쪽 — 못 가진 것만(Tab) · 잠긴 세대는 다음 하나만 · 다음 할 일(2026-12-22)
+    dp = new_state(); dp['seen'], dp['caught'] = [1, 16, 43], [1, 43]; dp['box'] = [{'id': 43}, {'id': 43}]
+    assert dex_pages(dp)[:4] == [0, 1, 2, GENS + 1] and dex_page(dp, 2) == [] and 16 in dex_page(dp, 1, '', True) and 1 not in dex_page(dp, 1, '', True)
+    assert dex_todo(dp, 44, {43: 2}) == L(f'{name(43)}를 진화 · 2마리 있음', f'evolve {name(43)} · 2 in bag') and '???' in dex_todo(dp, 17 + 1, {})
+    assert len(dex_ways(dp, 44, {43: 2})) == 3 and dex_ways(dp, 19, {}) == [(L('얻는 법', 'How'), L('야생', 'wild'))]
+    # 가방 — 못 쓰는 모습 도구는 맨 뒤, 줄 번호는 bag_items 그대로
+    bs_ = {**new_state(), 'items': {'stone:10034': 1, 'cap': 1}, 'egg_bag': {'2': 1}}
+    ls_ = bag_sections(bs_, 0, bag_items(bs_))
+    assert [x[1] for x in ls_ if x[0] == 'row'] == list(range(len(bag_items(bs_)))) and ls_[-2] == ('head', L('지금은 못 쓴다', 'Not usable yet'))
     print('pokemon selftest ok')
 
 
