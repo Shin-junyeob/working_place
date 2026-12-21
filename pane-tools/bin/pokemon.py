@@ -69,10 +69,10 @@
   이로치 메타몽도 변신한 모습은 보통 색 — 이로치인 것은 정체와 함께 드러난다.
   조로아·조로아크(히스이 포함, ZORUA)는 팀 마지막 포켓몬(없으면 동료)의 환영으로 나온다(illusion) — 같은 disguise 구조.
 - 이로치: 탐색마다 SHINY_RATE(리전폼도 — 우두머리도 같다). 같은 종이라도 이로치와 기본 모습은 다른 포켓몬으로 친다(진화 갈래 고르기는 따로) — 출현의 가방 1/10 은 이로치만 있어도 가진 종(2026-12-21 사용자). 이름은 금색.
-- 화면(2026-11-05 개편): 메인은 맨 위 장식 두 줄(도감 훈장 자동 dex_medals · 고른 장식 SHOWCASE_MAX) · 동료(그림·이름·물약 병 게이지, Enter 면 동료 고르기) · 팀 3×2 칸(크기는 패널에 맞춰 team_layout,
-  Enter 면 그 자리 고르기 slotpick — 이름 찾기·Tab 정렬, set_slot) · 오른쪽 네모 버튼(side_buttons — 탐색·도감·가방·교환·훈장·체육관·닫기).
-  풀숲 만남은 따로(view 'wild'): 가운데 포켓몬(big_art — Sixel 은 SIXEL_SCALE 배로 그려져 그만큼 당긴다) 위에 고른 볼의 포획 확률
-  (catch_chance — throw 와 같은 식), 오른쪽 볼 고르기(ball_choices · default_ball — 프레셔스볼이 있으면 그것부터, 마스터볼은 저절로 안 고른다), 아래 [던지기]·[도망].
+- 화면(2026-12-21 시안 A): 주 버튼은 만남 화면까지 늘 오른쪽 위(main 의 primary — 56칸보다 좁으면 맨 아래). 메인은 장식(도감 훈장 자동 dex_medals · 고른 장식 SHOWCASE_MAX) ·
+  동료(그림·이름·친밀도·소식, Enter 면 동료 고르기) · 팀 3×2(크기는 패널에 맞춰 team_layout, 빈 줄은 접음, Enter 면 slotpick) · 알 · 볼 · 과제(task_line) | 버튼 열(side_buttons).
+  만남은 found(새 종·✨·전설·우두머리만 — wild_special) → fight → wild(볼 고르기 — ball_choices · default_ball, 마스터볼은 저절로 안 고른다) → got(결과) 순서이고 진 배틀은 fight 에서 끝난다.
+  세대가 열리면 opened 를 한 번(st['gen_seen']). 큰 그림은 stage(big_art — Sixel 은 SIXEL_SCALE 배로 그려져 그만큼 당긴다).
   가방은 아이템 목록(bag_items — 물약 병은 늘 맨 위) → Enter → 쓸 포켓몬(item_targets — 물약은 줄마다 드는 양, 알이면 품을 종 egg_choices) → 두 번 눌러 쓴다.
 - 조작은 방향키·Enter·q: 메인·만남은 위치대로 움직이고(move_geo — ↑↓ 같은 열, ←→ 옆 열), 목록 화면은 ↑↓ 로 줄, ←→ 로 아래 버튼.
   도감은 전체(열린 세대 통합, F 찾기)에서 시작해 ←→ 가 세대, 도감 상세는 ←→ 가 앞뒤 포켓몬. 교환은 Tab 정렬(SORTS, PC 설정에 저장).
@@ -431,24 +431,28 @@ def hunt_text(st):
     """세대를 바꿨을 때 메인 한 줄 — 무엇이 나오고 전설·환상이 얼마나 나오나(실제 가중치로 센다)."""
     g = hunt_gen(st)
     if not g:
-        return L('탐색: 모든 세대 — 도감이 덜 찬 포켓몬부터 나온다 (g 로 바꾸기)', 'Exploring: every generation — what the Pokédex misses first (g to change)')
+        return L('탐색: 모든 세대 — 도감이 덜 찬 포켓몬부터 나온다', 'Exploring: every generation — what the Pokédex misses first')
     pool = hunt_pool(st, g)
     legs, ws = sum(map(is_legend, pool)), old_weights(pool, boxed(st)) if pool else []
     pct = round(100 * sum(w for n, w in zip(pool, ws) if is_legend(n)) / sum(ws)) if legs else 0
-    return L(f'탐색: {g}세대만 — 전설·환상 {legs}종, 확률 {pct}% (g 로 바꾸기)', f'Exploring: Gen {g} only — {legs} legendary/mythical, {pct}% chance (g to change)')
+    return L(f'탐색: {g}세대만 — 전설·환상 {legs}종, 확률 {pct}%', f'Exploring: Gen {g} only — {legs} legendary/mythical, {pct}% chance')
 
 
-def explore_place(st):
-    """탐색 버튼에 적는 곳 — 서식지, 세대를 골랐으면 '1세대'(서식지도 골랐으면 '1·하늘' — 버튼 칸이 11칸)."""
-    g, hb = hunt_gen(st), habitat(st)
-    if not g:
-        return L(hb[1], hb[2])
-    return f'{g}·{L(hb[1], hb[2])}' if hb[3] else L(f'{g}세대', f'Gen {g}')
+def explore_label(st, t):
+    """주 버튼 두 줄(안쪽 11칸) — '하늘 탐색' / '646회 남음'(세대를 골랐으면 '1세대 646회'), 기회가 없으면 '다음 탐색' / '18k 남음'."""
+    if st['wild']:
+        return [L('앗! 야생', 'Wild!'), L('만나러 가기', 'go meet it')]
+    k, g, hb = tickets(st, t), hunt_gen(st), habitat(st)
+    if k <= 0:
+        left = fmt_tok(ENCOUNTER_EVERY - t % ENCOUNTER_EVERY)
+        return [L('다음 탐색', 'next explore'), L(f'{left} 남음', f'in {left}')]
+    return [L(f'{hb[1]} 탐색', hb[2]) if hb[3] else L('탐색하기', 'Explore'),
+            next((x for x in ((L(f'{g}세대 {k}회', f'Gen {g} · {k}'), f'{g}· {k}') if g else (L(f'{k}회 남음', f'{k} left'),)) if memo_w(x) <= 11), str(k))]
 
 
 # 서식지(2026-11-10 사용자 — 레전드 아르세우스의 지역·낚시에서) — 탐색할 곳을 고르면 그 타입 포켓몬만 나온다. 메인 화면 h 로 바꾼다.
 # 열여덟 타입이 모두 어딘가에 들어가게 나눴다. 타입 자료(BATTLE)가 아직 없으면 거르지 않는다.
-HABITATS = (('all', '전체', 'All', ()),
+HABITATS = (('all', '모두', 'All', ()),
             ('grass', '풀숲', 'Grass', (_battle.GRASS, _battle.BUG, _battle.NORMAL, _battle.POISON, _battle.FAIRY)),
             ('water', '물가', 'Water', (_battle.WATER, _battle.ICE)),
             ('cave', '동굴', 'Cave', (_battle.ROCK, _battle.GROUND, _battle.STEEL, _battle.FIGHTING, _battle.FIRE, _battle.DRAGON)),
@@ -462,7 +466,7 @@ def habitat(st):
 
 
 def in_habitat(st, n):
-    """n 이 지금 서식지에 나오나 — '전체'거나 타입을 모르면 늘 나온다(리전폼은 그 모습의 타입)."""
+    """n 이 지금 서식지에 나오나 — '모두'거나 타입을 모르면 늘 나온다(리전폼은 그 모습의 타입)."""
     tys = habitat(st)[3]
     t = TYPES.get(n) or TYPES.get(sp(n))
     return not tys or not t or bool(set(t) & set(tys))
@@ -1037,15 +1041,17 @@ def with_hearts(text, m, room):
 
 
 def friend_text(m):
-    """메인 동료 둘째 줄 — '친밀도 ♥♡♡♡♡ 12/25'(다음 단계까지), 5단계면 '단짝'."""
+    """메인 동료 둘째 줄 — '친밀도 ♥♡♡♡♡ 다음 ♥ 12/25', 5단계면 '단짝'. 하트는 전체 단계, 숫자는 다음 하트까지라 '다음 ♥' 를 붙인다(2026-12-21 시안 A)."""
     f, lv = m.get('friend', 0), friend_lv(m)
-    return L('친밀도 ', 'Friendship ') + hearts(m) + ' ' + (f'{f}/{FRIEND_LV[lv]}' if lv < len(FRIEND_LV) else L('단짝', 'best friends'))
+    return L('친밀도 ', 'Friendship ') + hearts(m) + ' ' + (L(f'다음 ♥ {f}/{FRIEND_LV[lv]}', f'next ♥ {f}/{FRIEND_LV[lv]}') if lv < len(FRIEND_LV) else L('단짝', 'best friends'))
 
 
 def bag_label(st, t):
-    """오른쪽 [가방] 버튼 — 물약 병이 찬 비율을 붙인다(2026-12-14 사용자: 동료 이름 아래 게이지가 동료의 진화 게이지처럼 보였다)."""
+    """오른쪽 [가방] 버튼 두 줄 — 물약 병이 찬 비율(2026-12-14 사용자: 동료 이름 아래 게이지가 동료의 진화 게이지처럼 보였다)과
+    그 양으로 되는 진화 수(가장 싼 진화로 — 2% 만 보면 빈 병 같지만 진화는 되던 것, 2026-12-21 시안 A)."""
     pt = potion(st, t)
-    return L('가방', 'bag') + (' 🧪' + (L('가득', 'full') if pt >= POTION_MAX else f'{int(pt * 100 / POTION_MAX)}%'))
+    return L('가방', 'bag') + (' 🧪' + (L('가득', 'full') if pt >= POTION_MAX else f'{int(pt * 100 / POTION_MAX)}%')) + \
+        '\n' + L(f'진화 {pt // STAGE_XP[0]}번', f'evolve ×{pt // STAGE_XP[0]}')
 
 
 def befriend(st, k):
@@ -1487,14 +1493,12 @@ def egg_km(e):
 
 
 def egg_lines(st, t):
-    """알마다 한 줄 [('5km 알 · 부화까지 18k', 진행 0~1, km)] — 부화가 빠른 순. 알은 저마다 받은 때(base)부터 자란다
+    """알마다 한 줄 [(품은 종 이름 또는 '???', 진행 0~1, km, 남은 토큰)] — 부화가 빠른 순. 알은 저마다 받은 때(base)부터 자란다
     ('알 2개 · 다음 부화까지'로 묶어 보이면 새 알이 옛 알을 리셋한 것처럼 보였다, 2026-11-04)."""
     out = []
     for e in sorted(st.get('eggs', []), key=lambda e: e['need'] - (t - e['base'])):
-        left = max(0, e['need'] - (t - e['base']))
-        who = f' · {name(e["id"])}' if 'km' in e and e['id'] else ''  # 직접 고른 알만 이름을 — 옛 알은 부화할 때까지 모른다
-        out.append((L(f'{egg_km(e)}km 알{who} · 부화까지 {fmt_tok(left)}', f'{egg_km(e)} km egg{who} · hatches in {fmt_tok(left)}'),
-                    min(1.0, (t - e['base']) / e['need']), egg_km(e)))
+        who = name(e['id']) if 'km' in e and e['id'] else '???'  # 직접 고른 알만 이름을 — 옛 알은 부화할 때까지 모른다
+        out.append((who, min(1.0, (t - e['base']) / e['need']), egg_km(e), max(0, e['need'] - (t - e['base']))))
     return out
 
 
@@ -1789,21 +1793,27 @@ def daily(st, key=None):
     return dy
 
 
-def daily_text(st):
+def daily_row(st):
+    """오늘 과제 한 줄 — weekly_row 와 같은 꼴, 이뤘으면 None."""
     dy = daily(st)
     _, goal, ko, en = next(x for x in DAILY if x[0] == dy['kind'])
-    if dy['done']:
-        return ''  # 이룬 과제는 메인에서 숨긴다(2026-12-14 사용자) — 다음 날 새 과제가 나오면 다시 보인다
-    return L(f'일일 과제: {ko.format(n=goal)} {min(dy["n"], goal)}/{goal} — 보상: 탐색 +{DAILY_PRIZE} · 슈퍼볼 +{DAILY_SUPER}',
-             f'Daily: {en.format(n=goal)} {min(dy["n"], goal)}/{goal} — prize: +{DAILY_PRIZE} explore · +{DAILY_SUPER} Great')
+    return None if dy['done'] else (L('일일', 'Day'), L(ko, en).format(n=goal), min(dy['n'], goal), goal,
+                                    L(f'탐색·슈퍼 +{DAILY_PRIZE}', f'exp·Great +{DAILY_PRIZE}'))
 
 
-def today_text(st, today, done):
-    """오늘 일한 보상 줄(done: 오늘 일을 내보낸 세션 수) — 받았으면 ''(메인에서 숨긴다, 2026-12-14 사용자)."""
-    if today in st['rewarded']:
-        return ''
-    return L(f'오늘 push·PR·배포 {min(done, SUPER_SESSIONS)}/{SUPER_SESSIONS} · 연속 {streak(st, today)}일',
-             f'push/PR/deploy today {min(done, SUPER_SESSIONS)}/{SUPER_SESSIONS} · {streak(st, today)}-day streak')
+def today_row(st, today, done):
+    """오늘 일한 보상 한 줄(done: 오늘 일을 내보낸 세션 수) — 받았으면 None."""
+    gain = WEEKEND_EXPLORES if datetime.strptime(today, '%Y-%m-%d').weekday() >= 5 else WORK_EXPLORES
+    return None if today in st['rewarded'] else (L('오늘', 'Now'), L(f'push·PR·배포 ({streak(st, today) + 1}일째)', f'push/PR/deploy (day {streak(st, today) + 1})'), min(done, SUPER_SESSIONS), SUPER_SESSIONS,
+                                                 L(f'탐색 +{gain}', f'explore +{gain}'))
+
+
+def task_line(row, width):
+    """과제 한 줄을 width 칸에 — '주간 풀숲 15번 탐색             3/15 사탕·탐색 +5'. 한 수와 상은 줄마다 같은 자리에, 할 일이 길면 끝을 자른다."""
+    tag, what, n, goal, prize = row
+    tail = f' {n}/{goal} ' + prize + ' ' * (12 - memo_w(prize))
+    what = fit(tag + ' ' + what, width - memo_w(tail))
+    return what + ' ' * (width - memo_w(what) - memo_w(tail)) + tail
 
 
 def bump(st, kind, k=1, key=None, day=None):
@@ -1828,13 +1838,12 @@ def bump(st, kind, k=1, key=None, day=None):
         tell(st, 'weekly')
 
 
-def weekly_text(st):
+def weekly_row(st):
+    """이번 주 과제 한 줄 (이름표, 할 일, 한 수, 목표, 상) — 이룬 과제는 None(메인에서 숨긴다, 2026-12-14 사용자), 월요일에 다시 보인다."""
     w = weekly(st)
     _, goal, ko, en = next(x for x in WEEKLY if x[0] == w['kind'])
-    prize = ' · '.join(L(*ball_name(b, c)) for b, c in WEEKLY_PRIZE)
-    if w['done']:
-        return ''  # 이룬 과제는 메인에서 숨긴다(2026-12-14 사용자) — 월요일 새 과제가 나오면 다시 보인다
-    return L(f'주간 과제: {ko.format(n=goal)} {min(w["n"], goal)}/{goal} — 보상: {prize}', f'Weekly: {en.format(n=goal)} {min(w["n"], goal)}/{goal} — prize: {prize}')
+    prize = L('사탕·탐색', 'Candy·exp') + f' +{dict(WEEKLY_PRIZE)["extra"]}'  # 사탕은 늘 1개
+    return None if w['done'] else (L('주간', 'Week'), L(ko, en).format(n=goal), min(w['n'], goal), goal, prize)
 
 
 def dex_hint(st, n):
@@ -2266,27 +2275,32 @@ def fit(text, width):
     return text.rstrip() + '…'
 
 
-def box_button(scr, y, x, width, label, a, btns, navbtns, tall=True, attr=curses.A_BOLD):
-    """네모 버튼 하나 — tall 이면 3줄 상자, 아니면 1줄. 클릭은 상자 전체, 고르기 표시는 가운데 줄. 다음 y."""
+def box_button(scr, y, x, width, label, a, btns, navbtns, tall=True, attr=curses.A_BOLD, heavy=False):
+    """네모 버튼 하나 — tall 이면 상자(글 줄 수 + 2줄), 아니면 첫 글 한 줄. label 의 줄바꿈은 여러 줄. heavy 는 굵은 테두리(주 버튼).
+    클릭은 상자 전체. navbtns 의 글은 줄 목록 — 고르면 그 줄들이 반전된다. 다음 y."""
     inner = width - 2
-    lab = fit(label, inner)
-    pad = inner - memo_w(lab)  # 한글은 2칸 — str.center 는 글자 수로 맞춰 어긋난다
-    text = '│' + ' ' * (pad // 2) + lab + ' ' * (pad - pad // 2) + '│'
-    mid = y + 1 if tall else y
+    v = '┃' if heavy else '│'
+    lines = []
+    for lab in label.split('\n')[:None if tall else 1]:
+        lab = fit(lab, inner)
+        pad = inner - memo_w(lab)  # 한글은 2칸 — str.center 는 글자 수로 맞춰 어긋난다
+        lines.append(v + ' ' * (pad // 2) + lab + ' ' * (pad - pad // 2) + v)
+    hh = len(lines) + 2 if tall else 1
     if tall:
-        put(scr, y, x, '┌' + '─' * inner + '┐', curses.A_DIM)
-        put(scr, y + 2, x, '└' + '─' * inner + '┘', curses.A_DIM)
-    put(scr, mid, x, text, attr)
-    btns.extend((r, x, x + width - 1, a) for r in range(y, y + (3 if tall else 1)))
-    navbtns.append((mid, x, x + width - 1, a, text))
-    return y + (3 if tall else 1)
+        put(scr, y, x, ('┏' + '━' * inner + '┓') if heavy else ('┌' + '─' * inner + '┐'), 0 if heavy else curses.A_DIM)
+        put(scr, y + hh - 1, x, ('┗' + '━' * inner + '┛') if heavy else ('└' + '─' * inner + '┘'), 0 if heavy else curses.A_DIM)
+    for j, line in enumerate(lines):
+        put(scr, y + tall + j, x, line, attr)
+    btns.extend((r, x, x + width - 1, a) for r in range(y, y + hh))
+    navbtns.append((y + tall, x, x + width - 1, a, lines))
+    return y + hh
 
 
-def side_buttons(scr, side, x0, y, h, btns, navbtns, width=None):
-    """오른쪽 네모 버튼 열 — 칸이 넉넉하면 3줄 상자, 모자라면 1줄. side: [(글, act[, attr])]."""
-    tall = h - 1 - y >= 3 * len(side)
-    for label, a, *attr in side:
-        y = box_button(scr, y, x0, (width or SIDE_W) - 1, label, a, btns, navbtns, tall, *attr)
+def side_buttons(scr, side, x0, y, h, btns, navbtns):
+    """오른쪽 네모 버튼 열 — 줄이 넉넉하면 상자, 모자라면 1줄씩. side: [(글, act)]."""
+    tall = h - 1 - y >= sum(len(lb.split('\n')) + 2 for lb, _ in side)
+    for label, a in side:
+        y = box_button(scr, y, x0, SIDE_W - 1, label, a, btns, navbtns, tall)
 
 
 BALL_ORDER = [('cherish', '프레셔스볼', 'Cherish'), ('ball', '몬스터볼', 'Poké'), ('super', '슈퍼볼', 'Great'), ('hyper', '하이퍼볼', 'Ultra'), ('master', '마스터볼', 'Master')]
@@ -2300,7 +2314,7 @@ def ball_choices(st):
     legend = DEX[w['id']][5]
     out = [('cherish', w['cherish'], w['cherish'] > 0)] if 'cherish' in w else []  # 프레셔스볼은 맨 위 — default_ball 이 먼저 고른다(2026-12-15 사용자)
     for kind, *_ in BALL_ORDER[1:]:
-        k = (w['balls'] or st['balls']) if kind == 'ball' else st[kind]
+        k = w['balls'] + st['balls'] if kind == 'ball' else st[kind]  # 만날 때 받은 볼과 가진 볼을 합쳐 — 받은 3개만 보이다 351 로 뛰었다(2026-12-21)
         out.append((kind, k, k > 0 and not (legend and kind in ('ball', 'super'))))
     return out
 
@@ -2482,10 +2496,11 @@ def dex_medals(st):
 
 
 def draw_showcase(scr, st, y, w):
-    """포켓몬 화면 맨 위 두 줄(2026-12-14 사용자) — ① 도감 훈장(dex_medals, 자동) ② 훈장·체육관에서 고른 장식(SHOWCASE_MAX).
+    """포켓몬 화면 맨 위(2026-12-14 사용자) — ① 도감 훈장(dex_medals, 자동 — 하나도 없으면 줄을 접는다) ② 훈장·체육관에서 고른 장식(SHOWCASE_MAX).
     그림은 글자 한 칸 높이(2026-10-21 사용자: 2줄은 너무 크다). (다음에 쓸 줄, 놓을 그림) — 그림을 못 그리면 글자로."""
     gens, shown = dex_medals(st), [b for b in st.get('showcase', []) if owned(st, b)]
-    y2 = y + (2 if SIXEL else 1)  # Sixel 은 SIXEL_SCALE 배(1.6줄)로 그려져 한 줄 띄워야 둘째 줄과 안 겹친다
+    gap = 2 if SIXEL else 1  # Sixel 은 SIXEL_SCALE 배(1.6줄)로 그려져 한 줄 띄워야 다음 줄과 안 겹친다
+    y2 = y + (gap if gens else 0)
     a1, a2 = badge_art(st, gens, y, 1, 1), badge_art(st, shown, y2, 1, 1)
     if gens and not a1:
         put(scr, y, 1, '✦' + ' '.join(ROMAN[int(b[3:])] for b in gens))
@@ -2493,7 +2508,7 @@ def draw_showcase(scr, st, y, w):
         put(scr, y2, 1, fit(L('훈장·체육관에서 장식할 것을 고르세요', 'Pick medals or gym badges to show'), w - 2), curses.A_DIM)
     elif not a2:
         put(scr, y2, 1, fit('  '.join(badge_name(b) for b in shown), w - 2))
-    return y2 + 2, join_art(a1, a2)
+    return y2 + (gap if shown else 1), join_art(a1, a2)
 
 
 MEDAL_GROUPS = [  # 훈장 화면 왼쪽 분류 (한국어, 영어, 훈장 번호 앞부분들) — 어디에도 안 맞는 새 훈장은 '기타'로
@@ -3137,9 +3152,81 @@ def toggle_showcase(st, b):
     return L(f'[{badge_name(b)}] 를 장식했다!', f'Showing [{badge_name(b)}]!')
 
 
-def bar(frac, width):
+KEY_HUSH = 0.5  # 발견·결과·축하 화면이 뜬 뒤 키를 받지 않는 시간(초) — 연타로 지나치지 않게(2026-12-21 시안 A, 써 보며 맞춘다)
+
+
+def bar(frac, width, on='█', off='░'):
     f = round(max(0.0, min(1.0, frac)) * width)
-    return '█' * f + '░' * (width - f)
+    return on * f + off * (width - f)
+
+
+def jo(nm, a, b):
+    """받침에 맞는 조사 — jo('뮤츠', '이', '가') → '가'. 한글로 안 끝나면(메가뮤츠 X) 앞의 마지막 한글로."""
+    c = next((c for c in reversed(nm) if '가' <= c <= '힣'), None)
+    return a if c and (ord(c) - 0xAC00) % 28 else b
+
+
+def have_kind(st, n):
+    """n 을 잡은 적이 있나 — 도감·리전폼·특수 모습."""
+    return n in st['caught'] or n in st.get('forms', []) or n in st.get('specials', [])
+
+
+def wild_tags(st, wd, d=None, gold=0):
+    """야생 이름 아래 한 줄 [(글, 속성)] — ✨ 처음 보는 색 · 우두머리 · 새 종/가진 종 · 전설/환상 · 타입. 변신한 야생은 겉모습으로 적어
+    정체를 흘리지 않는다(2026-12-21 시안 A — 볼을 아낄지 정할 정보가 없었다)."""
+    n, out = shown(wd), []
+    if wd.get('shiny') and not wd.get('disguise'):
+        out.append((L('✨ 가진 색', '✨ owned colour') if any(m['id'] == n and m.get('shiny') for m in st['box']) or n in st['shiny'] else
+                    L('✨ 처음 보는 색', '✨ a new colour'), gold))
+    if wd.get('alpha'):
+        out.append((L('◆ 우두머리', '◆ alpha'), curses.A_BOLD))
+    out.append((L('가진 종', 'owned'), 0) if have_kind(st, n) else (L('새 종', 'NEW'), curses.A_BOLD))
+    if DEX[sp(n)][5]:
+        out.append((L('환상', 'mythical') if DEX[sp(n)][5] == 2 else L('전설', 'legendary'), curses.A_BOLD))
+    return out + type_tags(d, n)
+
+
+def type_tags(d, n):
+    """타입 이름들 [(글, 타입 색)] — 배틀 자료가 없으면 []."""
+    return [(L(*(d.get('tnames', {}).get(tp, ['?', '?'])[:2])), type_attr(tp)) for tp in (d or {}).get('types', {}).get(n, [])]
+
+
+def put_tags(scr, y, x, tags, end):
+    """태그들을 ' · ' 로 이어 end 칸 앞까지 — 안 들어가는 것부터 뺀다."""
+    for j, (text, attr) in enumerate(tags):
+        if x + (3 if j else 0) + memo_w(text) > end:
+            break
+        x = put(scr, y, put(scr, y, x, ' · ', curses.A_DIM) if j else x, text, attr)
+    return x
+
+
+def wild_special(st, wd):
+    """배틀 전에 발견 화면에서 멈출 야생인가 — 새 종 · ✨ · 전설·환상 · 우두머리(가진 일반 종은 멈추지 않는다, 2026-12-21 시안 A)."""
+    n = shown(wd)
+    return not have_kind(st, n) or bool(wd.get('shiny') and not wd.get('disguise')) or bool(DEX[sp(n)][5]) or bool(wd.get('alpha'))
+
+
+def wild_name(wd):
+    """화면에 적는 야생 이름 — ✨ · ◆ · 증표 칭호까지."""
+    return ('✨' if wd.get('shiny') and not wd.get('disguise') else '') + ('◆' if wd.get('alpha') else '') + \
+        (name(shown(wd)) if wd.get('alpha') else titled(wd.get('mark'), name(shown(wd))))
+
+
+def met_text(wd):
+    """등장 문구 — 만남마다 한 번만 나온다."""
+    nm = wild_name(wd)
+    if wd.get('raid'):
+        return L(f'레이드 보스 {nm}{jo(nm, "이", "가")} 나타났다!', f'Raid boss {nm} appeared!')
+    return L(f'앗! {"붉은 눈의" if wd.get("alpha") else "야생의"} {nm}{jo(nm, "이", "가")} 나타났다!', f'Oh! {"An alpha" if wd.get("alpha") else "A wild"} {nm} appeared!')
+
+
+def put_steps(scr, h, w, now, tail=''):
+    """만남 화면들 맨 아래 — '발견 ─ [배틀] ─ 포획' 과 오른쪽에 조작 안내."""
+    x = 1
+    for j, nm in enumerate((L('발견', 'found'), L('배틀', 'battle'), L('포획', 'catch'))):
+        x = put(scr, h - 1, put(scr, h - 1, x, ' ─ ', curses.A_DIM) if j else x, f'[{nm}]' if j == now else nm, curses.A_BOLD if j == now else curses.A_DIM)
+    if tail and x + 1 + memo_w(tail) < w:
+        put(scr, h - 1, w - 1 - memo_w(tail), tail, curses.A_DIM)
 
 
 def frame(scr, y, x, hh, ww, attr=curses.A_DIM):
@@ -3151,21 +3238,17 @@ def frame(scr, y, x, hh, ww, attr=curses.A_DIM):
     put(scr, y + hh - 1, x, '╰' + '─' * (ww - 2) + '╯', attr)
 
 
-def hp_box(scr, y, x, ww, n, lv, hp, top, mine, rev=False):
-    """배틀 상태 상자 — 이름·레벨, HP 막대(반 넘으면 녹색 · 5분의 1 넘으면 노랑 · 그 밑 빨강), 내 쪽만 숫자(원작처럼). 차지한 줄 수."""
-    hh = 5 if mine else 4
-    frame(scr, y, x, hh, ww)
-    lvt = f'Lv{lv}'
-    put(scr, y + 1, x + 2, fit(name(n), ww - 5 - len(lvt)), curses.A_BOLD | (curses.A_REVERSE if rev else 0))  # rev: 맞은 순간 깜빡임
-    put(scr, y + 1, x + ww - 2 - len(lvt), lvt)
+def hp_box(scr, y, x, ww, label, lv, hp, top, mine, rev=False, attr=0):
+    """배틀 상태 — 테두리 없이 이름·레벨, HP 막대(반 넘으면 녹색 · 5분의 1 넘으면 노랑 · 그 밑 빨강), 내 쪽만 숫자(2026-12-21 시안 A)."""
+    lvt = f' Lv.{lv}'
+    x2 = put(scr, y, x, fit(label, ww - len(lvt)), curses.A_BOLD | attr | (curses.A_REVERSE if rev else 0))  # rev: 맞은 순간 깜빡임
+    put(scr, y, x2, lvt + ' ' * (x + ww - x2 - len(lvt)))
     frac = hp / top if top else 0
     color = curses.color_pair(1 if frac > 0.5 else 2 if frac > 0.2 else 3)
-    x2 = put(scr, y + 2, x + 2, 'HP ', curses.A_BOLD)
-    put(scr, y + 2, x2, bar(frac, x + ww - 2 - x2), color | curses.A_BOLD)
+    x2 = put(scr, y + 1, x, 'HP ', curses.A_BOLD)
+    put(scr, y + 1, x2, bar(frac, x + ww - x2), color | curses.A_BOLD)
     if mine:
-        num = f'{hp}/{top}'
-        put(scr, y + 3, x + ww - 2 - len(num), num)
-    return hh
+        put(scr, y + 2, x, f'{hp}/{top}'.ljust(ww))
 
 
 def main(scr):
@@ -3189,6 +3272,7 @@ def main(scr):
     chg = None  # 변신 화면이 다루는 가방 번호
     use_last = {}  # 다시 열면 그 줄에서 — 알 종류(egg:km)마다 마지막으로 품은 종(같은 종 여러 개, 2026-12-16 사용자) · 'cap' 은 병뚜껑(은·금 함께)을 마지막에 쓴 (가방 번호, 종)(2026-12-17 사용자)
     ukey, chg_from, chg_only, ug = None, 'bag', [], 0  # ug: 물약·사탕 대상 목록의 세대 쪽(0 전체)  # 가방에서 고른 아이템 · 바꾸기 화면에서 돌아갈 곳
+    found, got_now, hush = None, None, 0  # 발견 화면이 보여 줄 야생과 뒤이을 배틀 · 결과 화면 · 이 시각까지 온 키는 버린다(연타로 놓치지 않게)
     ball_pick = None  # 만남 화면에서 고른 볼(던지기 전까지는 고르기만)
     bag_sel, use_sel, cap_n = 0, 0, 1  # 가방·사용 화면에서 들어가기 전에 고르던 줄(돌아오면 그 줄로) · 은색 병뚜껑 쓸 개수
     pslot, query, pick_sort = 0, '', 1  # 팀 칸 고르기: 몇 번째 자리 · 이름 찾기 · 정렬(처음은 레벨순)
@@ -3270,7 +3354,12 @@ def main(scr):
         released = raid_release(st)
         badges = check_badges(st)
         full, wait = potion_full(st, t), genwait_news(st)
-        if got or born or badges or fresh or released or full or wait:
+        gen_new = 'gen_seen' not in st
+        if gen_new:  # 축하 화면을 본 가장 높은 세대 — 이 기능 전 저장·환생 직후는 지금 세대부터
+            st['gen_seen'] = opened_gen(st)
+        elif view == 'main' and not st['wild'] and opened_gen(st) > st['gen_seen']:
+            st['gen_seen'], gen_new, view, focus, msg, hush = opened_gen(st), True, 'opened', None, '', time.time() + KEY_HUSH
+        if got or born or badges or fresh or released or full or wait or gen_new:
             save(st)
         if born:
             msg = L('알이 부화했다! ', 'Eggs hatched! ') + ', '.join(('✨' if sh else '') + name(n) for n, sh in born)
@@ -3282,6 +3371,13 @@ def main(scr):
         h, w = scr.getmaxyx()
         tight = w < 80  # 버튼 여백을 줄일 폭
         art = None
+        if view == 'fight' and battle_now.get('wild') and battle_now['won'] and battle_now['k'] >= len(battle_now['ev']) and st['wild']:
+            # 이긴 야생 배틀은 누를 것 없이 볼 화면으로 — [잡으러 가기] 한 단계를 없앴다(2026-12-21 시안 A). 결과는 그 화면 첫 줄에
+            view, ball_pick, focus, msg = 'wild', default_ball(st), 'throw_sel', battle_now['wild']
+            hush = time.time() + (KEY_HUSH if battle_now.get('met') else 0.3)
+            scr.timeout(2000)
+        if view == 'wild' and not st['wild']:  # 다른 창에서 끝났다
+            view = 'main'
         if view == 'fight' and battle_now['k'] < len(battle_now['ev']):
             battle_now['k'] += 1
             scr.timeout(600)  # 프레임 연출이 줄여 둔 대기를 되돌린다
@@ -3304,132 +3400,220 @@ def main(scr):
             navbtns.append((y, x, end, act, text))
             return end + (1 if tight else 2)
 
+        def primary(lines, act, bw=SIDE_W - 1):
+            """주 버튼 — 메인·발견·배틀·볼·결과 모두 오른쪽 위 1~4줄 한자리(2026-12-21 시안 A — 화면마다 옮겨 다녔다). 좁으면 맨 아래 줄 위에
+            폭 전체로. (글·그림이 쓸 오른쪽 끝, 아래 끝)."""
+            if w >= 56:
+                box_button(scr, 1, w - 1 - bw, bw, '\n'.join(lines), act, btns, navbtns, heavy=True)
+                return w - 2 - bw, h - 1
+            box_button(scr, h - 5, 1, w - 2, '\n'.join(lines), act, btns, navbtns, heavy=True)
+            return w - 1, h - 5
+
+        def stage(n, sh, y0, y1, end):
+            """만남·결과의 큰 그림 — y0 ~ y1 줄, end 칸 앞 가운데에. 못 그리면 이름만."""
+            rows_ = max(3, int((y1 - y0) / (SIXEL_SCALE if SIXEL else 1)))
+            a = big_art(art_of({'id': n, 'shiny': sh}), (y0 + y1) // 2, end // 2, rows_, max(6, end - 4))
+            if not a:
+                put(scr, (y0 + y1) // 2, max(1, (end - memo_w(name(n))) // 2), name(n), gold if sh else curses.A_BOLD)
+            return a
+
         if view == 'main':
-            # 2026-11-05 사용자 설계: ① 맨 위 장식 · ② 동료 그림 · ③ 이름 · ④ 친밀도(2026-12-14 — 전엔 진화 게이지, 물약 병은 [가방] 버튼으로) · ⑤ 오른쪽 네모 버튼 · ⑥ 팀 3×2
-            x0 = w - SIDE_W if w >= 56 else w  # 오른쪽 버튼 열이 시작하는 칸 — 아주 좁으면 버튼 열 없이(아래 한 줄)
-            lw = x0  # 왼쪽 글은 이 폭에서 접는다(para 는 lw - x - 1 칸)
-            sy, art = draw_showcase(scr, st, 1, x0)  # 동료는 장식 두 줄 아래(sy)부터(2026-12-14 사용자)
-            pr = 2 if h < 28 else 3 if h < 36 else 4  # 동료 그림 높이 — 큰 패널이면 키운다
+            # 2026-12-21 시안 A(정돈): 맨 위 장식 · 동료(그림·이름·친밀도·💬 소식) · 팀 3×2 · 알 · 볼 · 과제 | 오른쪽에 주 버튼과 버튼 열, 맨 아래 h·g·닫기
+            wide = w >= 56  # 좁으면 오른쪽 열 대신 아래에 — 주 버튼은 폭 전체, 나머지는 줄로
+            x0 = lw = w - SIDE_W if wide else w
+            k = tickets(st, t)
+            today = datetime.now().astimezone().strftime('%Y-%m-%d')
+            tasks = [r for r in (weekly_row(st), daily_row(st), today_row(st, today, len(shipped().get(today, ())))) if r]  # 이룬 줄은 숨는다(2026-12-14 사용자)
+            side = [(L('도감', 'dex'), 'dex'), (bag_label(st, t), 'box'), (L('교환', 'trade'), 'trade'), (L('훈장', 'medals'), 'badges'), (L('체육관', 'gyms'), 'gyms')]
+            low = [(lb.replace('\n', '·'), a) for lb, a in side] + [(L('닫기', 'close'), 'close')]
+            rows_b = [] if wide else wrap_widths([memo_w(f'[{lb}]') + 1 for lb, _ in low], w)
+            stop = h - 1 if wide else h - 4 - len(rows_b)  # 왼쪽 글이 쓸 수 있는 줄 끝(이 줄은 안 씀)
+            if wide:
+                primary(explore_label(st, t), 'encounter' if st['wild'] else 'explore')
+            else:
+                box_button(scr, stop, 1, w - 2, ' · '.join(explore_label(st, t)), 'encounter' if st['wild'] else 'explore', btns, navbtns, heavy=True)
+            sy, art = draw_showcase(scr, st, 1, x0)
+            pr = 3 if h < 36 else 4  # 동료 그림 높이 — 큰 패널이면 키운다
+            note = msg or (L('과제로 탐색을 더 받을 수 있다', 'tasks give more explores') if k <= 0 and tasks and not st['wild'] else '')
             if st['partner'] is None:
-                para(scr, sy, L('아직 동료가 없습니다. 풀숲을 탐색해 보세요.', 'No partner yet. Try exploring the tall grass.'), lw)
+                pic, px = None, 1
+                put(scr, sy, 1, L('아직 동료가 없다', 'No partner yet'), curses.A_BOLD)
+                put(scr, sy + 1, 1, L('탐색해서 첫 포켓몬을 잡자', 'Explore and catch your first Pokémon'))
             else:
                 m = st['box'][st['partner']]
-                n = m['id']
                 pic = mon_art(partner_id_of(st), sy, w, 1, pr, max(8, x0 // 3))
                 art = join_art(art, pic)
                 px = pic[5] + 3 if pic else 1
-                y = sy + (pr - 2) // 2  # 이름·게이지 두 줄은 그림 높이의 가운데에
-                nx = put(scr, y, px, L('동료', 'Partner'), gold) + 1  # 라벨은 이로치와 같은 금색(2026-12-14 사용자)
+                nx = put(scr, sy, px, L('동료', 'Partner'), gold) + 1  # 라벨은 이로치와 같은 금색(2026-12-14 사용자)
                 plabel = fit(('✨' if m.get('shiny') else '') + ('◆' if m.get('alpha') else '') + mon_name(m) + f' Lv.{box_level(m)}', max(4, x0 - nx - 1))
-                put(scr, y, nx, plabel, gold if m.get('shiny') else curses.A_BOLD)
-                btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(max(2, pr)))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
-                navbtns.append((y, nx, nx + memo_w(plabel), 'partner_pick', plabel))
-                put(scr, y + 1, px, fit(friend_text(m), max(4, x0 - px - 1)))  # 물약 병은 [가방] 버튼에(bag_label)
-            y = sy + pr + 1  # 팀은 동료 그림 아래 한 줄 띄고
-            # 아래 글(알 · 주간 과제 · 볼 · 메시지)이 차지할 줄을 먼저 세고, 남은 줄로 팀 칸 크기를 정한다 — 패널 크기에 맞춰
-            today = datetime.now().astimezone().strftime('%Y-%m-%d')
-            done = len(shipped().get(today, ()))
-            # 주간 과제와 오늘 일한 보상은 줄을 나눈다(2026-11-11 사용자 — 한 문단이라 섞여 보였다) · 이룬 줄은 '' 로 숨는다(2026-12-14 사용자)
-            weekly_line, daily_line, today_line = weekly_text(st), daily_text(st), today_text(st, today, done)
-            balls_line = L(f'몬스터볼\xa0{st["balls"]} · 슈퍼볼\xa0{st["super"]} · 하이퍼볼\xa0{st["hyper"]} · 마스터볼\xa0{st["master"]}',
-                           f'Poké\xa0{st["balls"]} · Great\xa0{st["super"]} · Ultra\xa0{st["hyper"]} · Master\xa0{st["master"]}')  # 이름과 숫자는 붙여 접는다
+                put(scr, sy, nx, plabel, gold if m.get('shiny') else curses.A_BOLD)
+                btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(2))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
+                navbtns.append((sy, nx, nx + memo_w(plabel), 'partner_pick', plabel))
+                put(scr, sy + 1, px, fit(friend_text(m), max(4, x0 - px - 1)))
+            notes = fold('💬 ' + note, max(10, lw - px - 1))[:4] if note else []  # 소식은 동료가 말하는 자리에
+            for j, line in enumerate(notes):
+                put(scr, sy + 2 + j, px, line)
+            y = sy + max(pr if pic else 2, 2 + len(notes)) + 1
+            # 아래 구역(알 · 볼 · 과제)이 쓸 줄을 먼저 세고, 남은 줄로 팀 칸 크기를 정한다 — 셋이 다 빈 팀 줄은 한 줄로 접는다
             eggs = egg_lines(st, t)
-            egg_h = 2 if w >= 44 and (SIXEL or KITTY) else 1  # 알 그림이 있으면 한 알에 2줄
-            k = tickets(st, t)  # ⑤ 오른쪽 네모 버튼 — 맨 위는 가장 자주 누르는 풀숲 탐색
-            explore_label = L('앗! 야생', 'Wild!') if st['wild'] else (L(f'{explore_place(st)} 탐색 {k}', f'{explore_place(st)} {k}') if k < 10 and not hunt_gen(st) else f'{explore_place(st)} {k}') if k > 0 else \
-                L(f'다음 {fmt_tok(ENCOUNTER_EVERY - t % ENCOUNTER_EVERY)}', f'next {fmt_tok(ENCOUNTER_EVERY - t % ENCOUNTER_EVERY)}')
-            # 이름을 explore 라 하면 탐색 함수를 가려 눌렀을 때 꺼졌다(2026-11-05)
-            side = [(explore_label, 'encounter' if st['wild'] else 'explore'), (L('도감', 'dex'), 'dex'), (bag_label(st, t), 'box'), (L('교환', 'trade'), 'trade'),
-                    (L('훈장', 'medals'), 'badges'), (L('체육관', 'gyms'), 'gyms'), (L('닫기 q', 'close q'), 'close')]
-            bw = lambda lb: memo_w(f'[{lb.removesuffix(" q") if w < 50 else lb}]') + 1 if tight else memo_w(f'[ {lb} ]') + 2  # noqa: E731 — button() 과 같은 폭
-            btn_rows = wrap_widths([bw(lb) for lb, _ in side], w) if x0 >= w else []
-            tw = max(10, lw - 1)  # 아래 글은 버튼 바로 앞 칸까지(2026-11-10 사용자 배치 — 22·24줄 패널 47칸)
-            text_n = sum(len(fold(s, tw)) for s in (weekly_line, daily_line, today_line, balls_line, ('💬 ' + msg) if msg else '') if s)
-            below = len(btn_rows) + len(eggs) * egg_h + text_n
-            cw3 = max(10, (x0 - 1) // 3)
-            graphics = w >= 44 and (SIXEL or KITTY)
-            cw_, ch_ = _gfx.cell_px() if graphics else (1, 2)
-            cell_h, art_rows = team_layout(h - y - below, graphics, max(1, int((cw3 - 1) * cw_ / ch_)))  # 그림은 대개 정사각형
-            if h < 28 and art_rows:  # 작은 패널은 동료 그림처럼 2줄, 이름·개체값을 바로 아래 — 칸 사이 빈 줄 없이(2026-11-10 사용자 배치)
-                art_rows = min(art_rows, 2)
-                cell_h = art_rows + 2
-            # ⑥ 팀 3×2 — 칸마다 그림 · 이름 레벨 · 개체값. 칸에서 Enter 면 그 자리에 넣을 포켓몬 고르기(slotpick)
+            balls = L(f'몬스터\xa0{st["balls"]} · 슈퍼\xa0{st["super"]} · 하이퍼\xa0{st["hyper"]} · 마스터\xa0{st["master"]}',
+                      f'Poké\xa0{st["balls"]} · Great\xa0{st["super"]} · Ultra\xa0{st["hyper"]} · Master\xa0{st["master"]}')
+            tw = max(10, lw - 2)
+            parts = [(L('알', 'eggs'), eggs), (L('볼', 'balls'), fold(balls, tw)), (L('과제', 'tasks'), tasks)]
+            parts = [pt for pt in parts if pt[1]]
             team = [i for i in st.get('team', []) if i < len(st['box'])]
-            for k in range(_battle.TEAM_MAX):
-                cy, cx = y + (k // 3) * cell_h, 1 + (k % 3) * cw3
-                ly = cy + art_rows  # 이름 줄 — 그림 바로 아래
-                if k < len(team):
-                    mm = st['box'][team[k]]
-                    pic = mon_art(art_of(mm), cy, w, cx, art_rows, cw3 - 1)
-                    art = join_art(art, pic)
-                    label = fit(('◆' if mm.get('alpha') else '') + mon_name(mm), cw3 - 7) + f' Lv.{box_level(mm)}'
+            full = [r for r in (0, 1) if len(team) > 3 * r]
+            free = stop - y - sum(len(rows) for _, rows in parts) - (2 - len(full))
+            graphics = w >= 44 and (SIXEL or KITTY)
+            heads = free - len(parts) >= len(full) * (4 if graphics else 2)  # 구역 제목 — 팀 그림 두 줄이 들어갈 때만
+            free -= len(parts) if heads else 0
+            cw3 = max(10, (x0 - 1) // 3)
+            cw_, ch_ = _gfx.cell_px() if graphics else (1, 2)
+            cell_h, art_rows = team_layout(2 * max(0, free) // max(1, len(full)), graphics, max(1, int((cw3 - 1) * cw_ / ch_)))  # 그림은 대개 정사각형
+            if h < 28 and art_rows:  # 작은 패널은 그림 2줄, 이름·개체값을 바로 아래(2026-11-10 사용자 배치)
+                art_rows = min(art_rows, 2)
+                cell_h = min(cell_h, art_rows + 3)
+            for k_ in range(_battle.TEAM_MAX):  # 칸에서 Enter 면 그 자리에 넣을 포켓몬 고르기(slotpick)
+                r, cx = k_ // 3, 1 + (k_ % 3) * cw3
+                ly = y + (art_rows if r in full else 0)  # 이름 줄 — 그림 바로 아래
+                if k_ < len(team):
+                    mm = st['box'][team[k_]]
+                    art = join_art(art, mon_art(art_of(mm), y, w, cx, art_rows, cw3 - 1))
+                    label = fit(('✨' if mm.get('shiny') else '') + ('◆' if mm.get('alpha') else '') + mon_name(mm), cw3 - 7) + f' Lv.{box_level(mm)}'
                     put(scr, ly + 1, cx, iv_text(mm, False), curses.A_DIM)
                 else:
-                    label = L('(빈칸)', '(empty)')
-                btns.extend((cy + r, cx, cx + cw3 - 1, ('slot', k)) for r in range(art_rows + 2))
-                navbtns.append((ly, cx, cx + memo_w(label), ('slot', k), label))
-                put(scr, ly, cx, label, (gold if k < len(team) and st['box'][team[k]].get('shiny') else 0) | (0 if k < len(team) else curses.A_DIM))
-            y += 2 * cell_h
-            # 알은 팀 아래 한 줄 띄고, 볼·주간 과제는 맨 아래(버튼 열 끝과 같은 줄)에 붙인다 — 줄이 모자라면 띄우지 않는다
-            # (2026-11-10 사용자 배치: 24줄이면 알 15줄 · 볼 18줄 · 주간 과제 20~22줄 — 2026-12-14 장식 두 줄·이룬 과제 숨김으로 줄 번호는 바뀜)
-            last = h - 1 - len(btn_rows)  # 아래 글이 쓸 수 있는 줄 끝(이 줄은 안 씀)
-            if last - y >= len(eggs) * egg_h + text_n + 1:
-                y += 1
-            for text, frac, km in eggs:
-                pic = egg_art(km, y, w)
-                art = join_art(art, pic)
-                x = put(scr, y, pic[5] + 2 if pic else 1, ('' if pic else '🥚 ') + text + ' ')
-                put(scr, y, x, bar(frac, max(10, lw - x)), curses.A_DIM)  # 막대는 버튼 바로 앞 칸(lw - 1)까지
-                y += egg_h
-            y = max(y, last - text_n)
-            stop = h - len(btn_rows)  # 아래 글은 버튼 줄 위에서 멈춘다 — 모자라면 볼·메시지를 먼저, 주간 과제는 남는 만큼
-            for text, attr in ((balls_line, 0), (('💬 ' + msg) if msg else '', 0), (weekly_line, curses.A_DIM), (daily_line, curses.A_DIM), (today_line, curses.A_DIM)) \
-                    if h - y < below - len(btn_rows) else ((weekly_line, curses.A_DIM), (daily_line, curses.A_DIM), (today_line, curses.A_DIM), (balls_line, 0), (('💬 ' + msg) if msg else '', 0)):
-                for line in fold(text, tw) if text else []:
+                    label = L('+ 빈칸', '+ empty')
+                btns.extend((yy, cx, cx + cw3 - 1, ('slot', k_)) for yy in range(y, ly + 1 + (r in full)))
+                navbtns.append((ly, cx, cx + memo_w(label), ('slot', k_), label))
+                put(scr, ly, cx, label, (gold if k_ < len(team) and st['box'][team[k_]].get('shiny') else 0) | (0 if k_ < len(team) else curses.A_DIM))
+                if k_ % 3 == 2:
+                    y += cell_h if r in full else 1
+            for title_, rows in parts:
+                if heads and y < stop:
+                    put(scr, y, 1, title_ + ' ' + '─' * (lw - 3 - memo_w(title_)), curses.A_DIM)
+                    y += 1
+                for row in rows:
                     if y >= stop:
                         break
-                    put(scr, y, 1, line, attr)
+                    if rows is eggs:  # 글과 막대가 같은 방향(찬 만큼), 막대 길이는 모두 같게 — 전엔 글은 남은 양, 막대는 찬 양이라 거꾸로 읽혔다
+                        who, frac, km, left = row
+                        pic = egg_art(km, y, w)
+                        art = join_art(art, pic)
+                        put(scr, y, pic[5] + 2 if pic else 1, f'{km}km')
+                        tail = f' {int(frac * 100):>3}% ' + L(f'{fmt_tok(left):>4} 남음', f'{fmt_tok(left):>4} left')
+                        put(scr, y, 9, fit(who, 10))
+                        put(scr, y, put(scr, y, 20, bar(frac, max(4, lw - 21 - memo_w(tail)), '▆', '▁')), tail)
+                    else:
+                        put(scr, y, 1, task_line(row, tw) if rows is tasks else row, curses.A_DIM if rows is tasks else 0)
                     y += 1
-            if x0 < w:
-                side_buttons(scr, side, x0, 2, h, btns, navbtns)
-            else:  # 좁으면 버튼을 맨 아래에 — 한 줄에 안 들어가면 여러 줄로(위에서 그 줄 수만큼 비워 두었다)
-                for r, row in enumerate(btn_rows):
+            where = [(L(f'h 서식지 {habitat(st)[1]}', f'h habitat {habitat(st)[2]}'), 'habitat'),
+                     (L(f'g 세대 {hunt_gen(st) or "모두"}', f'g gen {hunt_gen(st) or "all"}'), 'hunt'), (L('t 내 정보', 't my info'), 'trainer')]
+            x = 1
+            for j, (text, a) in enumerate(where):
+                x1 = put(scr, h - 1, put(scr, h - 1, x, ' · ', curses.A_DIM) if j else x, text, curses.A_DIM)
+                btns.append((h - 1, x, x1, a))
+                x = x1
+            if wide:
+                side_buttons(scr, side, x0, 5, h, btns, navbtns)
+                button(h - 1, w - 2 - memo_w(L('[닫기 q]', '[close q]')) - (0 if tight else 2), L('닫기 q', 'close q'), 'close')
+            else:
+                for r, row in enumerate(rows_b):
                     x = 1
                     for i in row:
-                        x = button(h - len(btn_rows) + r, x, side[i][0], side[i][1])
-        elif view == 'wild':  # 풀숲 만남(2026-11-05 사용자 설계) — ① 가운데 포켓몬 · ② 오른쪽 볼 고르기 · ③ 던지기 · ④ 도망
-            wd = st['wild']
-            sw = 18 if w >= 60 else 14  # 볼 버튼 열 — '몬스터볼 120' 이 들어가게
-            x0 = w - sw
+                        x = button(h - 1 - len(rows_b) + r, x, *low[i])
+        elif view == 'found':  # 발견(2026-12-21 시안 A) — 새 종·✨·전설·우두머리는 배틀 전에 그림이 주인공인 화면에서 한 번 멈춘다
+            wd = found['wd']
             sh = wd.get('shiny') and not wd.get('disguise')
-            y = para(scr, 1, (L('레이드 보스 ', 'Raid boss ') if wd.get('raid') else
-                              L('앗! 붉은 눈의 우두머리 ', 'Oh! An alpha ') if wd.get('alpha') else L('앗! 야생의 ', 'Oh! A wild '))
-                     + ('✨' if sh else '') + (name(shown(wd)) if wd.get('alpha') else titled(wd.get('mark'), name(shown(wd))))
-                     + L('(이)가 나타났다!', ' appeared!'), x0, gold | curses.A_BOLD if sh else curses.A_BOLD)
+            end, foot = primary([L('배틀 시작', 'Battle'), 'Enter'], 'go')
+            y = para(scr, 1, met_text(wd), end, gold if sh else curses.A_BOLD)
+            put_tags(scr, y, 1, found['tags'], end)
             if wd.get('alpha'):
-                y = para(scr, y, L(f'볼 {ALPHA_TRIES - wd.get("tries", 0)}번 안에 못 잡으면 도망친다', f'Flees after {ALPHA_TRIES - wd.get("tries", 0)} more throws'), x0, curses.A_DIM)
-            # ① 그림은 패널 한가운데, 폭의 ⅓ 쯤(실제로 보일 크기 기준) · ② 볼은 오른쪽 열 · ③④ 는 아래 가운데에 나란히
-            # 높이는 패널에 맞춰(위아래 글·버튼 12줄을 뺀 절반), 폭은 ⅓ 쯤 — 단 오른쪽 볼 열을 넘지 않게
-            art = big_art(art_of({'id': shown(wd), 'shiny': sh}), h // 2, w // 2, max(3, (h - 12) // 2), max(6, min(w // 3 + 2, 2 * (x0 - w // 2) - 2)))
-            if not art:
-                put(scr, h // 2, max(1, (w - memo_w(name(shown(wd)))) // 2), name(shown(wd)), gold if sh else curses.A_BOLD)
+                y += 1
+                put(scr, y, 1, L(f'볼 {ALPHA_TRIES}번 안에 못 잡으면 도망친다', f'Flees after {ALPHA_TRIES} throws'), curses.A_DIM)
+            pm = mon_name(st['box'][st['partner']]) if st['partner'] is not None else ''
+            para(scr, foot - 3, L(f'동료 {pm}{jo(pm, "이", "가")} 싸운다 — 이겨야 볼을 던질 수 있다', f'{pm} will fight — win and you can throw balls'), end if w < 56 else w, curses.A_DIM)
+            art = stage(shown(wd), sh, y + 2, foot - 4, end)
+            put_steps(scr, h, w, 0)
+        elif view == 'wild':  # 볼 고르기 — 왼쪽 그림, 오른쪽 위 [던지기], 그 아래 던질 수 있는 볼과 도망
+            wd, big = st['wild'], w >= 56
+            sh = wd.get('shiny') and not wd.get('disguise')
             ball_pick = default_ball(st, ball_pick)
-            if ball_pick:  # 그림 바로 위에 고른 볼의 포획 확률 — 어떤 볼을 던질지 고르기 쉽게(2026-11-05 사용자)
-                bname = L('레이드볼', 'Raid Ball') if wd.get('raid') else next(L(b[1], b[2]) for b in BALL_ORDER if b[0] == ball_pick)
-                odds = L(f'{bname}로 잡을 확률 {catch_chance(st, ball_pick):.0%}', f'{bname}: {catch_chance(st, ball_pick):.0%} to catch')
-                odds = fit(odds, x0 - 2)  # 볼 열에 붙거나 가리지 않게 — 가운데에 두되 볼 열 앞에서 멈춘다
-                put(scr, max(2, (art[1] if art else h // 2) - 1), max(1, min(w // 2 - memo_w(odds) // 2, x0 - 1 - memo_w(odds))), odds, curses.A_BOLD)
-            side = []
-            for kind, k, can in ball_choices(st):
-                ko, en = (('레이드볼', 'Raid') if wd.get('raid') else next((b[1], b[2]) for b in BALL_ORDER if b[0] == kind))
-                side.append((('● ' if kind == ball_pick else '') + L(f'{ko} {k}', f'{en} {k}'), ('ball', kind),
-                             curses.A_BOLD | (curses.A_UNDERLINE if kind == ball_pick else 0) if can else curses.A_DIM))
-            side_buttons(scr, side, x0, 2, h - 6, btns, navbtns, sw + 1)
-            note = msg or ('' if ball_pick else L('던질 수 있는 볼이 없다 — [교환]에서 바꿔 오거나 도망치자.', 'No ball to throw — swap in [trade], or run.'))
-            put(scr, h - 5, max(1, (w - memo_w(fit(note, w - 2))) // 2), fit(note, w - 2), curses.A_DIM if not msg else 0)  # 한 줄 — 버튼과 겹치지 않게
-            bw = max(10, min(16, w // 4))
-            box_button(scr, h - 4, max(1, w // 2 - bw - 1), bw, L('던지기', 'throw'), 'throw_sel', btns, navbtns)
-            box_button(scr, h - 4, w // 2 + 1, bw, L('놓아주기', 'let go') if wd.get('raid') else L('도망', 'run'), 'run', btns, navbtns)
+            bname = {b[0]: L(b[1].removesuffix('볼'), b[2]) for b in BALL_ORDER} | ({'ball': L('레이드', 'Raid')} if wd.get('raid') else {})
+            end, foot = primary([L(f'{bname[ball_pick]} 던지기', f'Throw {bname[ball_pick]}'), L(f'잡힐 확률 {catch_chance(st, ball_pick):.0%}', f'{catch_chance(st, ball_pick):.0%} to catch')]
+                                if ball_pick else [L('볼을 고르자', 'Pick a ball'), '↑↓'], 'throw_sel', 19)
+            put(scr, 1, 1, fit(msg or L('야생 포켓몬이 기다리고 있다', 'It is waiting for you'), end - 2))
+            put(scr, 3, 1, fit(L('야생의 ' if not wd.get('raid') else '레이드 보스 ', 'Wild ' if not wd.get('raid') else 'Raid boss ') + wild_name(wd), end - 2), gold if sh else curses.A_BOLD)
+            put_tags(scr, 4, 1, wild_tags(st, wd, BATTLE, gold), end)
+            rows = ball_choices(st)
+            can = [(kind, k) for kind, k, ok in rows if ok]
+            no = [bname[kind] for kind, k, ok in rows if not ok and k]  # 있어도 이 야생엔 못 던지는 볼
+            none = [bname[kind] for kind, k, ok in rows if not k]
+            runs = L('놓아주기', 'let go') if wd.get('raid') else L('도망', 'run')
+            notes = []
+            if wd.get('alpha'):
+                left = ALPHA_TRIES - wd.get('tries', 0)
+                notes.append(L(f'볼 {left}번 안에 못 잡으면 도망친다', f'Flees after {left} more throws'))
+            if not ball_pick and any(kind == 'master' for kind, _ in can):  # 마스터볼은 저절로 고르지 않는다 — 전엔 '던질 볼이 없다'고 잘못 적었다
+                notes.append(L(f'마스터볼 {st["master"]}개가 남았다 — ↓ 로 고르면 던진다', f'{st["master"]} Master Ball(s) left — press ↓ to pick one'))
+            elif DEX[wd['id']][5] and not wd.get('raid') and not st['hyper']:
+                notes.append(L('하이퍼볼이 없다' + (f' — 프레셔스 {wd["cherish"]}번이 기회' if wd.get('cherish') else ''), 'No Ultra Balls' + (f' — {wd["cherish"]} Cherish left' if wd.get('cherish') else '')))
+                notes.append(L('볼을 더 얻으려면 [교환] — 야생은 기다린다', 'Swap for more in [trade] — it waits'))
+            by, bx, bwid = (6, w - 20, 19) if big else (foot - len(can) - 1, 1, w - 2)
+            if big:
+                frame(scr, by, bx, len(can) + 2, bwid)
+                by, bx, bwid = by + 1, bx + 1, bwid - 2
+            for kind, k in can:
+                left, right = ('● ' if kind == ball_pick else '  ') + bname[kind], f'{k} {catch_chance(st, kind):>4.0%}'
+                right = right if memo_w(left + right) < bwid else str(k)
+                put(scr, by, bx, left + ' ' * (bwid - memo_w(left + right)) + right, curses.A_BOLD if kind == ball_pick else 0)
+                btns.append((by, bx, bx + bwid, ('ball', kind)))
+                by += 1
+            if big:
+                for text in fold('·'.join(none) + ' 0', bwid) * bool(none) + fold(L(f'{"·".join(no)} 못 씀', f'{"/".join(no)} no use'), bwid) * bool(no):
+                    by += 1
+                    put(scr, by, bx, text, curses.A_DIM)
+                box_button(scr, by + 2, w - 20, 19, runs + ' →', 'run', btns, navbtns)
+            for j, text in enumerate(notes):
+                put(scr, foot - 1 - len(notes) + j if big else 5 + j, 1, fit(text, (end if foot - 1 - len(notes) <= by + 5 else w) - 2), curses.A_DIM)
+            art = stage(shown(wd), sh, 6 + (0 if big else len(notes)), foot - 2 - len(notes) if big else foot - len(can) - 2, end)
+            if big:
+                put_steps(scr, h, w, 2, L('↑↓ 볼 · → 도망 · q 나중에', '↑↓ ball · → run · q later'))
+            else:
+                x = button(h - 1, 1, runs, 'run')
+                put(scr, h - 1, x, L('↑↓ 볼 · Enter 던지기', '↑↓ ball · Enter throw'), curses.A_DIM)
+        elif view == 'got':  # 결과(2026-12-21 시안 A) — 잡은(놓친) 그림을 남기고 도감이 어떻게 바뀌었는지. 주 버튼이 곧 다음 탐색
+            k = tickets(st, t)
+            end, foot = primary([L('다시 탐색', 'Explore again'), L(f'{k}회 남음', f'{k} left')] if k > 0 else [L('메인으로', 'Main'), 'Enter'], 'explore' if k > 0 else 'back')
+            put(scr, 1, 1, fit(got_now['title'], end - 2), gold if got_now['shiny'] else curses.A_BOLD)
+            put(scr, 2, 1, fit(got_now['sub'], end - 2), gold if got_now['shiny'] else 0)
+            lines = [x_ for text in got_now['lines'] + ([msg] if msg else []) for x_ in fold(text, max(10, (w if w >= 56 else end) - 2))]
+            y = max(8, foot - 1 - len(lines))
+            for j, text in enumerate(lines):
+                put(scr, y + j, 1, text)
+            art = stage(got_now['n'], got_now['shiny'], 4, y - 1, end)
+            if w >= 56:
+                y = box_button(scr, 6, w - SIDE_W, SIDE_W - 1, L('도감 보기', 'Pokédex'), ('info', got_now['n']), btns, navbtns)
+                box_button(scr, y, w - SIDE_W, SIDE_W - 1, L('메인으로 q', 'main q'), 'back', btns, navbtns)
+            put_steps(scr, h, w, 2 if got_now['won'] else -1, L('q 메인', 'q main'))
+        elif view == 'opened':  # 세대 개방(2026-12-21 시안 A) — 전엔 허브 말풍선에만 떴다. 한 번만(st['gen_seen'])
+            g, k = st['gen_seen'], tickets(st, t)
+            end, foot = primary([L(f'{g}세대 탐색', f'Gen {g}'), L(f'{k}회 남음', f'{k} left')] if k > 0 else [L('메인으로', 'Main'), 'Enter'], 'explore' if k > 0 else 'back')
+            put(scr, 1, 1, L(f'{g}세대가 열렸다!', f'Generation {g} is open!'), gold)
+            have = sum(1 for n in st['caught'] if gen(n) == g - 1)
+            put(scr, 3, 1, fit(L(f'{g - 1}세대 도감 {have}/{GEN_SIZE[g - 1]}', f'Gen {g - 1} Pokédex {have}/{GEN_SIZE[g - 1]}') + (L(' · 챔피언 ✔', ' · champion ✔') if str(g - 1) in st['league'] else ''), end - 2))
+            facts = [(L('탐색', 'explore'), L(f'{g}세대 포켓몬 {GEN_SIZE[g]}종이 나온다', f'{GEN_SIZE[g]} Gen {g} species')), (L('체육관', 'gyms'), L(f'{g}세대 8곳이 열린다', f'8 Gen {g} gyms')),
+                     (L('레벨', 'level'), L(f'상한 +{LV_PER_GEN}', f'cap +{LV_PER_GEN}'))]
+            y = foot - 2 - len(facts)
+            for j, (a, b) in enumerate(facts):
+                put(scr, y + j, 1, a, curses.A_DIM)
+                put(scr, y + j, 10, fit(b, end - 11))
+            for j, n in enumerate([n for n in sorted((n for n in DEX if gen(n) == g and wild_ok(n)), key=order_key)][:3]):  # 맨 먼저 나올 셋 — 실루엣만
+                ok_, a = info_pic(scr, art_of(n), 2, 5, 1 + j * ((end - 1) // 3), (end - 1) // 3 - 1, 2 * max(2, y - 6), _pokedata.img_id(n))
+                art = join_art(art, a)
+            if w >= 56:
+                y = box_button(scr, 6, w - SIDE_W, SIDE_W - 1, L(f'{g}세대 도감', f'Gen {g} dex'), ('dexgen', g), btns, navbtns)
+                y = box_button(scr, y, w - SIDE_W, SIDE_W - 1, L('체육관', 'gyms'), 'gyms', btns, navbtns)
+                box_button(scr, y, w - SIDE_W, SIDE_W - 1, L('메인으로 q', 'main q'), 'back', btns, navbtns)
         elif view == 'bag':  # 가방 = 아이템(2026-11-05 사용자) — 한 줄에 하나, U·Enter·클릭으로 쓸 포켓몬 고르기
             rows = bag_items(st)
             put(scr, 1, 1, msg or L('가방 — 아이템을 고르고 Enter 로 쓴다', 'Bag — pick an item, Enter to use it'), curses.A_DIM)
@@ -3473,7 +3657,11 @@ def main(scr):
             put(scr, 1, 1, msg or item_name(ukey) + (f' {fmt_tok(pt)}' if ukey == 'potion' else '') + page + (L(f' — 찾기: {query}▏ · Enter 확정 · Esc 지우기', f' — find: {query}▏ · Enter keep · Esc clear') if searching else
                                                     L(f' — 누구에게 · F 찾기{f" ({query})" if query else ""}{" · ←→ 세대" if pages else ""}', f' — on whom? · F find{f" ({query})" if query else ""}{" · ←→ gen" if pages else ""}')),
                 curses.A_BOLD if searching else curses.A_DIM)
-            body = h - 4
+            table = pages and w >= 60  # 표 — 이름·레벨·개체값·진화하면·드는 양을 열로 맞추고 모자란 양을 적는다(2026-12-21 시안 A)
+            if table:
+                for x, text in ((3, L('이름', 'name')), (17, 'Lv'), (22, L('개체값', 'IV')), (30, L('진화하면', 'evolves to'))) + (((45, L('드는 양', 'cost')),) if ukey == 'potion' else ()):
+                    put(scr, 2, x, text, curses.A_DIM)
+            y0, body = (3, h - 6) if table else (2, h - 4)
             sel = max(0, min(sel, len(rows) - 1))
             sel_n = len(rows)
             top = max(0, min(min(max(top, sel - body + 1), sel), len(rows) - body))
@@ -3485,13 +3673,23 @@ def main(scr):
                 arrow = (' → ' + '/'.join(name(c) for c in nv)) if nv else ''
                 text = (f'⚔ ' if i in st.get('team', []) else '♥ ' if i == st['partner'] else '  ') + ('◆' if mm.get('alpha') else '') + \
                     (bag_text(mm, max(10, w - 13 - memo_w(arrow))) + arrow + f'  {fmt_tok(cost)}' if cost else bag_text(mm, max(10, w - 7 - memo_w(arrow))) + arrow + ('' if ok else f'  · {why}'))
-                btns.append((2 + k, 1, w - 1, ('userow', top + k)))
-                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text,  # 이로치는 금색 — 같은 종이 여럿이면 구별이 안 됐다(2026-12-09 사용자)
+                if table:
+                    cell = lambda t_, n_: fit(t_, n_) + ' ' * (n_ - memo_w(fit(t_, n_)))  # noqa: E731
+                    text = ('⚔ ' if i in st.get('team', []) else '♥ ' if i == st['partner'] else '  ') + \
+                        cell(('✨' if mm.get('shiny') else '') + ('◆' if mm.get('alpha') else '') + mon_name(mm), 13) + ' ' + cell(f'Lv{box_level(mm)}', 6) + cell(f'{iv_pct(mm):>3}%', 6) + \
+                        cell(' ' + arrow.strip(), 15) + (f' {fmt_tok(cost):>5}  ' + (L('가능', 'ready') if cost <= pt else L(f'{fmt_tok(cost - pt)} 부족', f'{fmt_tok(cost - pt)} short')) if cost else '')
+                btns.append((y0 + k, 1, w - 1, ('userow', top + k)))
+                put(scr, y0 + k, 1, text.ljust(w - 2) if top + k == sel else text,  # 이로치는 금색 — 같은 종이 여럿이면 구별이 안 됐다(2026-12-09 사용자)
                     (gold if mm.get('shiny') else 0) | (curses.A_REVERSE if top + k == sel else 0) | (0 if ok and cost <= pt else curses.A_DIM))
             if not rows:
                 para(scr, 2, L('이 아이템을 쓸 수 있는 포켓몬이 없다.', 'No Pokémon can use this item.'), w, curses.A_DIM)
             else:
-                put(scr, h - 2, 1, fit(iv_text(st['box'][rows[sel][0]]), w - 2), curses.A_DIM)
+                mm = st['box'][rows[sel][0]]
+                cost = need_xp(mm['id']) if ukey == 'potion' else 0
+                put(scr, h - 3 if table else h - 2, 1, fit(iv_text(mm), w - 2), curses.A_DIM)
+                if table and cost:
+                    put(scr, h - 2, 1, L(f'물약 {fmt_tok(pt)} → {fmt_tok(pt - cost)}', f'potion {fmt_tok(pt)} → {fmt_tok(pt - cost)}') if cost <= pt else
+                        L(f'물약이 {fmt_tok(cost - pt)} 모자란다', f'{fmt_tok(cost - pt)} more potion needed'), curses.A_DIM)
             x = button(h - 1, 1, L('쓰기', 'use'), 'use_sel')
             button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'trainer':  # 플레이어 정보(2026-11-11 사용자 — 환생에 필요해 넣음). 메인 맨 윗줄 클릭·t
@@ -3848,18 +4046,20 @@ def main(scr):
             x = button(h - 1, x, L('적용', 'apply'), 'apply')
             button(h - 1, x, L('돌아가기 q', 'back q'), 'back')
         elif view == 'fight':
-            # 원작 배틀 화면처럼(2026-11-06 사용자) — 위: 상대 상태 상자(왼쪽)·상대 그림(오른쪽), 아래: 내 그림(왼쪽, 상대를 보게 좌우
-            # 뒤집어)·내 상태 상자(오른쪽), 맨 아래: 대사 상자(마지막 기록 두 줄, 끝나면 결과). 그림은 Kitty·Sixel 일 때만.
+            # 상대는 위(글 왼쪽·그림 오른쪽), 나는 아래(그림 왼쪽·글 오른쪽) — 서는 자리는 2026-11-06 사용자 결정 그대로, 상태·대사 상자의 테두리는
+            # 없앴다(2026-12-21 시안 A). 주 버튼은 오른쪽 위. 그림은 Kitty·Sixel 일 때만.
             ev, k = battle_now['ev'], battle_now['k']
-            now = fight_state(ev, k)
-            mb = h - 5  # 대사 상자 첫 줄 — 테두리 2 + 글 2줄, 맨 아래 줄은 버튼
-            half = (mb - 1) // 2  # 1 ~ half: 상대 쪽 · half+1 ~ mb-1: 내 쪽
-            bw = max(18, min(28, w // 2 - 1))
-            spots = {'foe': (1, 1), 'me': (mb - 5, w - 1 - bw)}
-            battle_now['geo'] = (spots, bw)  # 프레임 연출이 같은 자리에 다시 그린다
+            now, wild_b, over = fight_state(ev, k), battle_now.get('wild'), k >= len(ev)
+            end, foot = primary([L('끝까지 보기', 'Skip'), 'Enter'] if not over else
+                                [L('볼 던지러', 'Throw') if wild_b and battle_now['won'] else L('메인으로', 'Main') if wild_b else L('다음 상대', 'Next') if battle_now['won'] and battle_now.get('tower') else
+                                 L('메인으로', 'Main') if battle_now['won'] and not battle_now.get('pts') else L('다시 준비', 'Retry'), 'Enter'], 'back')
+            mb = foot - 4  # 대사 구역 첫 줄(가로줄) — 아래 글 2줄
+            half = mb // 2  # 1 ~ half: 상대 쪽 · half+1 ~ mb-1: 내 쪽
+            bw = max(16, min(24, end // 2 - 1))
+            spots = {'foe': (1, 1), 'me': (mb - 4, bw + 2)}
             hit = ev[k - 1] if 0 < k <= len(ev) and ev[k - 1][0] == 'hit' else None
             pend = hit and fx_mode() == 'full' and battle_now.get('fx_k') != k  # 프레임 연출 전 — 맞은 쪽 HP 는 맞기 전 값으로
-            pics = []
+            pics, tagged = [], {}
             for side in ('foe', 'me'):
                 if side not in now:
                     continue
@@ -3867,21 +4067,26 @@ def main(scr):
                 top_ = top_ or _battle.Mon(BATTLE, n, lv_).st[0]
                 if pend and side == ('foe' if hit[1] == 'me' else 'me'):
                     hp = (fight_state(ev, k - 1).get(side) or [None, None])[1]
-                hp_box(scr, *spots[side], bw, n, lv_, top_ if hp is None else hp, top_, side == 'me')
-                # 그림 자리 — 상대는 상자 오른쪽 빈 곳 가운데, 나는 상자 왼쪽 빈 곳 가운데
-                x0, x1 = (bw + 2, w - 1) if side == 'foe' else (1, w - 2 - bw)
-                y0, rows_ = (1, half - 1) if side == 'foe' else (half + 1, mb - half - 2)
-                pic = art_of({'id': n, 'shiny': side == 'me' and n in battle_now.get('shiny', ()) or side == 'foe' and battle_now.get('foe_shiny')})
-                a = mon_art(pic, y0, w, x0, max(1, rows_), x1 - x0, flip=side == 'me') if rows_ >= 2 else None
+                sh = side == 'me' and n in battle_now.get('shiny', ()) or side == 'foe' and battle_now.get('foe_shiny')
+                tagged[side] = (('✨' if sh else '') + ('◆' if side == 'foe' and battle_now.get('foe_alpha') else '') + name(n), gold if sh else 0)
+                hp_box(scr, *spots[side], bw, tagged[side][0], lv_, top_ if hp is None else hp, top_, side == 'me', attr=tagged[side][1])
+                if side == 'foe':
+                    put_tags(scr, 3, 1, battle_now.get('tags') or type_tags(BATTLE, n), bw + 2)
+                x0, x1 = (bw + 2, end - 1) if side == 'foe' else (1, bw)
+                y0, rows_ = (1, half - 1) if side == 'foe' else (half + 1, mb - half - 1)
+                a = mon_art(art_of({'id': n, 'shiny': sh}), y0, w, x0, max(1, rows_), x1 - x0, flip=side == 'me') if rows_ >= 2 else None
                 if a:
                     wide = a[5] * (SIXEL_SCALE if a[0] == 'six' else 1)  # Sixel 은 알려 준 칸보다 크게 그려진다
                     pics.append((a[0], a[1], max(x0, round((x0 + x1 - wide) / 2)), *a[3:]))
+            battle_now['geo'] = (spots, bw, tagged)  # 프레임 연출이 같은 자리에 다시 그린다
             if pics:
                 one = pics[0]
                 rest = tuple((p[1], p[2], p[4]) if p[0] == 'six' else p[1:] for p in pics[1:])
                 art = (*one[:3], tuple(p[3] for p in pics) if one[0] == 'six' else one[3], *one[4:], rest)
-            talk = [(part, j == k - 1) for j, e in enumerate(ev[:k]) for part in fold(fight_line(e), max(10, w - 4))][-2:]
-            if k >= len(ev):
+            talk = [(part, j == k - 1) for j, e in enumerate(ev[:k]) for part in fold(fight_line(e), max(10, w - 3))][-2:]
+            if wild_b and k <= 2:  # 야생 배틀의 첫 장면이 곧 등장 — 발견 화면에서 이미 말했으면 되풀이하지 않는다
+                talk = [(met_text(battle_now['wd']), True)] if not battle_now.get('met') else []
+            if over and not (wild_b and battle_now['won']):  # 이긴 야생 배틀은 결과를 볼 화면 첫 줄에 적는다
                 ups = battle_now.get('ups', [])  # 받은 경험치와 레벨업을 결과 줄에 — 쌓이는 게 보이게
                 gain = L(f' 경험치 +{battle_now.get("xp", 0)}', f' XP +{battle_now.get("xp", 0)}') + (
                     ' · Lv↑ ' + ', '.join(f'{name(n)} {a}→{b}' for n, a, b in ups[:2])
@@ -3892,7 +4097,7 @@ def main(scr):
                      if key != 'egg' and tower and tower[0] and tower[0] % every == 0]
                 fp = battle_now.get('pts')
                 bpg = L(f' BP +{TOWER_BP[1]} ·', f' BP +{TOWER_BP[1]} ·') if tower and tower[0] and tower[0] % TOWER_BP[0] == 0 else ''
-                res = battle_now['wild'] if battle_now.get('wild') else \
+                res = wild_b if wild_b else \
                     (L('승리! ', 'You won! ') if battle_now['won'] else L('패배… ', 'Defeat… ')) + \
                     L(f'RP +{fp[0]} (지금 {fp[1]}/{FORM_PRICE}) ·', f'RP +{fp[0]} (now {fp[1]}/{FORM_PRICE}) ·') + gain if fp else \
                     (L(f'승리! {tower[0]}연승!', f'Won! {tower[0]} in a row!') + bpg + (L(' 보상: ', ' Prize: ') + ', '.join(prize) + ' ·' if prize else '') + gain
@@ -3901,26 +4106,24 @@ def main(scr):
                                                   f'Got the [{badge_name(battle_now["key"])}]!') + ('' if battle_now['key'].startswith('champ') else L(' 이상한사탕 +1!', ' Rare Candy +1!'))
                                                 if battle_now['first'] else '') + gain) \
                     if battle_now['won'] else L('패배…', 'Defeat…') + gain
-                talk = [(line, True) for line in fold(res, max(10, w - 4))[:2]]  # 길면 두 줄로(Lv↑ 이름이 잘렸다)
-            frame(scr, mb, 0, 4, w)
+                talk = [(line, True) for line in fold(res, max(10, w - 3))[:3]]  # 길면 접는다(Lv↑ 이름이 잘렸다)
+            put(scr, mb, 1, '─' * (w - 2), curses.A_DIM)
             marks = []  # 색 연출 — 마지막 기록의 기술 이름(타입 색)과 효과 문구
-            if hit and fx_mode() != 'off' and k < len(ev) + 1:
+            if hit and fx_mode() != 'off':
                 marks = [(move_name(hit[2], hit[8]) if len(hit) > 8 else '', type_attr(hit[8]) if len(hit) > 8 else 0),
                          (L('효과가 굉장했다!', "It's super effective!"), curses.color_pair(3) | curses.A_BOLD),
                          (L('효과가 별로인 듯하다…', "It's not very effective…"), curses.A_DIM)]
             for j, (line, strong) in enumerate(talk):  # 마지막 기록(접힌 줄 모두)은 굵게
-                put(scr, mb + 1 + j, 2, line, curses.A_BOLD if strong else 0)
+                put(scr, mb + 1 + j, 1, line, curses.A_BOLD if strong else 0)
                 for word, attr in marks if strong else ():
                     c0 = marked_cols(line, word)
                     if c0 is not None:
-                        put(scr, mb + 1 + j, 2 + c0, word, attr)
-            x = button(h - 1, 1, (L('잡으러 가기', 'catch it') if battle_now.get('wild') and battle_now['won'] else L('메인으로 q', 'to main q') if battle_now.get('wild') else
-                                  L('다음 상대 q', 'next q') if battle_now['won'] and battle_now.get('tower') else
-                                  L('메인으로 q', 'to main q') if battle_now['won'] and not battle_now.get('pts') else L('다시 준비 q', 'retry q'))
-                       if k >= len(ev) else L('돌아가기 q', 'back q'), 'back')
-            if k < len(ev):
-                fxv = _lang.get('battle_fx', 'auto')
-                put(scr, h - 1, x, L('Enter 끝까지 · x 연출 ', 'Enter skip · x effects ') + L(*FX_LABEL.get(fxv, FX_LABEL['auto'])), curses.A_DIM)
+                        put(scr, mb + 1 + j, 1 + c0, word, attr)
+            fxl = '' if over else L('x 연출 ', 'x effects ') + L(*FX_LABEL.get(_lang.get('battle_fx', 'auto'), FX_LABEL['auto']))
+            if wild_b:
+                put_steps(scr, h, w, 1, fxl)
+            elif fxl:
+                put(scr, h - 1, w - 1 - memo_w(fxl), fxl, curses.A_DIM)
         elif view == 'info':
             art = draw_info(scr, st, info, h, w, gold)
             if info in DEX or info in SPECIALS:
@@ -4110,10 +4313,11 @@ def main(scr):
                 L('↑↓ 이동 · Enter 자세히 · ←→ 세대', '↑↓ move · Enter details · ←→ generation'), curses.A_DIM)
         acts = [b[3] for b in navbtns]
         if focus not in acts:  # 처음이거나 그 버튼이 사라졌으면 — 메인은 풀숲 탐색, 그 밖엔 돌아가기·닫기가 아닌 첫 버튼
-            focus = next(a for a in ('encounter', 'explore') if a in acts) if view == 'main' and {'encounter', 'explore'} & set(acts) else next((a for a in acts if a not in ('back', 'close')), acts[0] if acts else None)
+            focus = next(a for a in ('encounter', 'explore') if a in acts) if view in ('main', 'got', 'opened') and {'encounter', 'explore'} & set(acts) else next((a for a in acts if a not in ('back', 'close')), acts[0] if acts else None)
         for by, bx, _, a, text in navbtns:
             if a == focus and view not in ('gyms', 'trade', 'badges'):  # 체육관·교환·훈장은 키가 두 열 목록을 움직이니 아래 버튼은 고른 것처럼 보이지 않게(마우스로만)
-                put(scr, by, bx, text, curses.A_BOLD | curses.A_REVERSE)
+                for j, line in enumerate(text if isinstance(text, list) else [text]):  # 상자 버튼은 글 줄마다
+                    put(scr, by + j, bx, line, curses.A_BOLD | curses.A_REVERSE)
         if _gfx._six['key'] is not None and (not art or art[0] != 'six' or _gfx._six['key'] != art[3]):
             _gfx.redraw()  # 전 그림을 지운다 — tmux 가 화면 전체를 다시 그리게(빈칸으로 덮으면 크기가 어긋날 때 조각이 남았다)
         if _gfx._placed[0] is not None and (not art or art[0] != 'kitty'):
@@ -4131,15 +4335,16 @@ def main(scr):
                 side = 'foe' if hit[1] == 'me' else 'me'
                 was = fight_state(ev_, k_ - 1).get(side)
                 if was and len(hit) > 8:
-                    (spots, bw), t0 = battle_now['geo'], time.time()
+                    (spots, bw, tagged), t0 = battle_now['geo'], time.time()
+                    label, lat = tagged[side]
                     n_, hp0, _, lv_ = was
                     hp0 = hit[7] if hp0 is None else hp0
                     for f in range(FX_FRAMES):
-                        hp_box(scr, *spots[side], bw, n_, lv_, round(hp0 - (hp0 - hit[6]) * (f + 1) / FX_FRAMES), hit[7], side == 'me', rev=f == 0)
-                        put(scr, spots[side][0], spots[side][1] + 2, (FX_GLYPH.get(hit[8], '*') * (2 * f + 2))[:bw - 4], type_attr(hit[8]))
+                        hp_box(scr, *spots[side], bw, label, lv_, round(hp0 - (hp0 - hit[6]) * (f + 1) / FX_FRAMES), hit[7], side == 'me', rev=f == 0, attr=lat)
+                        put(scr, spots[side][0] + 3, spots[side][1], (FX_GLYPH.get(hit[8], '*') * (2 * f + 2))[:bw - 4], type_attr(hit[8]))
                         scr.refresh()
                         time.sleep(FX_FRAME_S)
-                    hp_box(scr, *spots[side], bw, n_, lv_, hit[6], hit[7], side == 'me')  # 테두리를 다시 그려 글자 효과를 지운다
+                    put(scr, spots[side][0] + 3, spots[side][1], ' ' * bw)  # 글자 효과를 지운다
                     scr.refresh()
                     scr.timeout(max(60, 600 - int((time.time() - t0) * 1000)))
 
@@ -4167,7 +4372,11 @@ def main(scr):
             wheel, mouse_at = wheel_dir(mb, (mx, my), mouse_at), (mx, my)
             if wheel:  # 목록이 있는 화면에서만 — 메인·만남 화면에선 버튼 고르기가 움직이지 않게 버린다
                 key = (curses.KEY_UP if wheel < 0 else curses.KEY_DOWN) if view in WHEEL_VIEWS else -1
+        if key != -1 and time.time() < hush:  # 화면이 막 바뀌었다 — 앞 화면에 누른 연타를 버린다
+            key = -1
         step = WHEEL_STEP if wheel else 1
+        if view == 'found' and key in (ord('q'), 27):  # 만남을 버리지 않게 — q 도 배틀로
+            key = ord('\n')
         if view == 'fight' and key in (ord('x'), ord('X')):  # 연출 단계 — PC 설정 battle_fx: 자동 → 전체 → 끔
             _lang.put('battle_fx', FX_CYCLE.get(_lang.get('battle_fx', 'auto'), 'auto'))
             key = -1
@@ -4204,22 +4413,8 @@ def main(scr):
             act, key = 'mon_open', -1
         elif view == 'main' and key in (ord('t'), ord('T')):  # 플레이어 정보
             act, key = 'trainer', -1
-        elif view == 'main' and key in (ord('h'), ord('H')):  # 서식지 바꾸기(2026-11-10 사용자)
-            ks = [hb[0] for hb in HABITATS]
-            st['habitat'] = ks[(ks.index(habitat(st)[0]) + 1) % len(ks)]
-            hb = habitat(st)
-            tn = [(BATTLE or {}).get('tnames', {}).get(tp, ['', '']) for tp in hb[3]]
-            msg = (L(f'서식지: {hb[1]} — {"·".join(x[0] for x in tn)} 타입만 나온다 (h 로 바꾸기)', f'Habitat: {hb[2]} — only {"/".join(x[1] for x in tn)} types (h to change)')
-                   if hb[3] else L('서식지: 전체 — 타입을 가리지 않는다 (h 로 바꾸기)', 'Habitat: all — any type can appear (h to change)'))
-            save(st)
-            act, key = None, -1
-        elif view == 'main' and key in (ord('g'), ord('G')):  # 탐색할 세대 바꾸기(2026-12-21 사용자) — 모든 세대 → 다 잡은 세대들 → 모든 세대
-            gs = [0] + hunt_gens(st)
-            st['hunt'] = gs[(gs.index(hunt_gen(st)) + 1) % len(gs)]
-            msg = hunt_text(st) if len(gs) > 1 else L('고를 세대가 아직 없다 — 야생 포켓몬(전설·환상 포함)을 다 잡은 세대만 골라 탐색할 수 있다.',
-                                                      'No generation to pick yet — catch every wild Pokémon of one (legendaries too) to explore it alone.')
-            save(st)
-            act, key = None, -1
+        elif view == 'main' and key in (ord('h'), ord('H'), ord('g'), ord('G')):  # 서식지(2026-11-10 사용자) · 탐색할 세대(2026-12-21 사용자)
+            act, key = 'habitat' if key in (ord('h'), ord('H')) else 'hunt', -1
         elif view in ('slotpick', 'use', 'dex') and searching:  # 찾는 중 — 글자는 검색어로, 방향키는 그대로 줄 이동
             if key == 27:  # Esc — 검색어를 지우고 찾기 끝
                 query, searching, sel, top, act, key = '', False, 0, 0, None, -1
@@ -4456,7 +4651,7 @@ def main(scr):
         if act == 'badges' and view == 'main':  # 장식한 게 있으면 '장식 중'부터, 없으면 첫 분류(포획)부터
             view, top, sel, msg, bcol = 'badges', 0, 0, '', 0
             bcat = 0 if any(owned(st, b) for b in st.get('showcase', [])) else 1
-        if act == 'gyms' and view == 'main':
+        if act == 'gyms' and view in ('main', 'opened'):
             if BATTLE is None:  # 처음 — 종족값·타입·상성을 받아 온다
                 put(scr, 1, 1, L('PokeAPI 에서 배틀 데이터를 받는 중…', 'Downloading battle data from PokeAPI…'), curses.A_DIM)
                 scr.refresh()
@@ -4479,6 +4674,9 @@ def main(scr):
                     sel = er.index(last)
                 elif ukey in ('cap', 'gcap') and last and last[0] < len(st['box']) and st['box'][last[0]]['id'] == last[1]:  # 놓아주기·진화로 어긋났으면 맨 위
                     sel = next((r for r, row in enumerate(item_targets(st, ukey)) if row[0] == last[0]), 0)
+                elif ukey == 'potion':  # 줄 순서는 그대로(새 모습 먼저), 커서만 지금 쓸 수 있는 첫 줄에서(2026-12-21 시안 A)
+                    pt = potion(st, t)
+                    sel = next((r for r, row in enumerate(item_targets(st, ukey)) if need_xp(st['box'][row[0]]['id']) <= pt), 0)
                 focus = 'use_sel'  # 가방의 [돌아가기] 강조가 넘어와 Enter 가 나갈 것처럼 보였다(2026-11-06 사용자) — Enter 는 늘 쓰기
             act = None
         if isinstance(act, tuple) and act[0] == 'userow' and view == 'use' and ukey.startswith('egg:'):
@@ -4531,11 +4729,32 @@ def main(scr):
                     view, top, rec = 'bag', 0, None
                     sel = max(0, min(bag_sel, len(bag_items(st)) - 1))  # 가방에서 고르던 아이템으로
             act = None
+        if act == 'habitat' and view == 'main':
+            ks = [hb[0] for hb in HABITATS]
+            st['habitat'] = ks[(ks.index(habitat(st)[0]) + 1) % len(ks)]
+            hb = habitat(st)
+            tn = [(BATTLE or {}).get('tnames', {}).get(tp, ['', '']) for tp in hb[3]]
+            msg = (L(f'서식지: {hb[1]} — {"·".join(x[0] for x in tn)} 타입만 나온다', f'Habitat: {hb[2]} — only {"/".join(x[1] for x in tn)} types')
+                   if hb[3] else L('서식지: 모두 — 타입을 가리지 않는다', 'Habitat: all — any type can appear'))
+            save(st)
+            act = None
+        if act == 'hunt' and view == 'main':  # 모든 세대 → 야생을 다 잡은 세대들 → 모든 세대
+            gs = [0] + hunt_gens(st)
+            st['hunt'] = gs[(gs.index(hunt_gen(st)) + 1) % len(gs)]
+            msg = hunt_text(st) if len(gs) > 1 else L('고를 세대가 아직 없다 — 야생 포켓몬(전설·환상 포함)을 다 잡은 세대만 골라 탐색할 수 있다.',
+                                                      'No generation to pick yet — catch every wild Pokémon of one (legendaries too) to explore it alone.')
+            save(st)
+            act = None
         if act == 'partner_pick' and view == 'main':
             view, pslot, query, pick_sort, sel, top, msg, searching = 'slotpick', -1, '', 1, 0, 0, '', False
             act = None
         if act == 'encounter' and view == 'main' and st['wild']:
-            view, ball_pick, focus, msg = 'wild', default_ball(st, ball_pick), 'throw_sel', ''
+            view, ball_pick, focus, msg = 'wild', default_ball(st, ball_pick), 'throw_sel', met_text(st['wild']) if st['wild'].get('raid') else ''
+        if act == 'go' and view == 'found':
+            view, battle_now, msg, act = 'fight', found['b'], '', None
+            scr.timeout(600)  # 기록을 한 줄씩 — 체육관 배틀과 같게
+        if isinstance(act, tuple) and act[0] == 'dexgen':
+            view, dg, sel, top, msg, query, searching, act = 'dex', act[1], 0, 0, '', '', False, None
         if view == 'wild' and isinstance(act, tuple) and act[0] == 'ball':
             can = dict((kind, c) for kind, _, c in ball_choices(st)) if st['wild'] else {}
             if can.get(act[1]):
@@ -4639,9 +4858,9 @@ def main(scr):
         elif act == 'back' and view == 'fight' and battle_now.get('wild'):  # 야생 배틀이 끝남 — 이겼으면 만남 화면(볼 고르기), 졌으면 메인에 결과 한 줄
             scr.timeout(2000)
             if st['wild']:
-                view, ball_pick, focus, msg = 'wild', default_ball(st), 'throw_sel', ''
+                view, ball_pick, focus, msg = 'wild', default_ball(st), 'throw_sel', battle_now['wild']
             else:
-                view, top, sel, msg = 'main', 0, 0, battle_now['wild']
+                view, top, sel, msg = 'main', 0, 0, ''  # 진 결과는 배틀 화면에서 이미 봤다
         elif act == 'back' and view == 'fight' and battle_now['won'] and not battle_now.get('tower') and not battle_now.get('pts'):
             scr.timeout(2000)  # 배틀 화면이 줄여 둔 갱신 주기를 되돌린다
             view, top, sel, msg = 'main', 0, 0, ''  # 이기면 다시 준비할 일이 없으니 포켓몬 메인 화면으로(2026-11-27 사용자 — 전엔 모드를 닫고 허브로) · 지면 준비 화면으로(아래)
@@ -4682,56 +4901,71 @@ def main(scr):
             save(st)
         elif isinstance(act, tuple) and act[0] == 'info':
             view, info = 'info', act[1]
-        elif view in ('main', 'wild') and act in ('explore', 'throw', 'super', 'hyper', 'master', 'cherish', 'run'):
-            if act == 'explore':
+        elif view in ('main', 'wild', 'got', 'opened') and act in ('explore', 'throw', 'super', 'hyper', 'master', 'cherish', 'run'):
+            if act == 'explore' and view == 'got' and opened_gen(st) > st.get('gen_seen', 9):
+                view = 'main'  # 방금 포획으로 새 세대가 열렸다 — 탐색보다 축하 화면이 먼저(메인에 들어서면 뜬다)
+            elif act == 'explore':
                 got = explore(st, t)
                 if not got:
-                    msg = L(f'{habitat(st)[1]}엔 지금 나올 포켓몬이 없다 — h 로 서식지를 바꾸자.', f'Nothing left in {habitat(st)[2]} — press h to change habitat.') \
-                        if habitat(st)[3] and tickets(st, t) > 0 and not st['wild'] else ''
+                    view = 'main'
+                    msg = '' if st['wild'] else L('탐색 기회가 없다 — 토큰을 쓰면 다시 생긴다', 'No explores left — they come back as you spend tokens') if tickets(st, t) <= 0 else \
+                        L(f'{habitat(st)[1]}엔 지금 나올 포켓몬이 없다 — h 로 서식지를 바꾸자', f'Nothing left in {habitat(st)[2]} — press h to change habitat')
                 elif got[1]:
                     msg = L(f'또 {name(got[0])}! 이미 가방에 있어서 몬스터볼 {got[1]}개로 바꿨다.',
                             f'{name(got[0])} again! Already in your bag, so it became {got[1]} Poké Ball(s).')
-                elif st['wild'].get('shiny') and not st['wild'].get('disguise'):  # 이로치 메타몽은 변신한 모습이 보통 색 — 잡아야 안다
-                    msg = L(f'✨ 반짝반짝! 이로치 {name(got[0])}(이)가 튀어나왔다!', f'✨ Sparkle! A shiny {name(got[0])} jumped out!')
                 else:
-                    msg = L(f'풀숲에서 {name(got[0])}(이)가 튀어나왔다!', f'{name(got[0])} jumped out of the tall grass!')
-                wd0 = st['wild']
-                fought = wild_fight(st) if got else None  # 동료가 야생과 먼저 싸운다 — 지면 도망쳐 메인에 한 줄(2026-12-14 사용자)
-                if fought:  # 배틀 화면으로 한 줄씩 보여 주고(2026-12-14 사용자 — 전엔 결과 한 줄뿐이라 싸운 줄 몰랐다), 끝나면 이겼으면 만남 화면 · 졌으면 메인
-                    pm = st['box'][st['partner']]
-                    pn, wn = mon_name(pm), ('✨' if wd0.get('shiny') and not wd0.get('disguise') else '') + name(got[0])
-                    msg = wild_result(pn, wn, fought[0], fought[1], w)
-                    battle_now = {'ev': fought[2], 'k': 0, 'won': fought[0], 'first': False, 'xp': 0, 'ups': [], 'key': '', 'wild': msg,
-                                  'shiny': {pm['id']} if pm.get('shiny') else set(), 'foe_shiny': bool(wd0.get('shiny') and not wd0.get('disguise'))}
-                    view, msg = 'fight', ''
-                    scr.timeout(600)  # 기록을 한 줄씩 — 체육관 배틀과 같게
-                elif st['wild']:  # 만남 화면으로 — 볼은 고르고 [던지기] 로 던진다
-                    view, ball_pick, focus = 'wild', default_ball(st), 'throw_sel'
+                    wd0, tags = dict(st['wild']), wild_tags(st, st['wild'], BATTLE, gold)
+                    stop_ = wild_special(st, wd0)
+                    fought = wild_fight(st)  # 동료가 야생과 먼저 싸운다 — 지면 도망친다(2026-12-14 사용자). 결과는 여기서 정해지고 화면은 순서대로 보여 준다
+                    if fought:
+                        pm = st['box'][st['partner']]
+                        battle_now = {'ev': fought[2], 'k': 0, 'won': fought[0], 'first': False, 'xp': 0, 'ups': [], 'key': '',
+                                      'wild': wild_result(mon_name(pm), wild_name(wd0), fought[0], fought[1], w), 'wd': wd0, 'tags': tags, 'met': stop_,
+                                      'shiny': {pm['id']} if pm.get('shiny') else set(), 'foe_shiny': bool(wd0.get('shiny') and not wd0.get('disguise')), 'foe_alpha': bool(wd0.get('alpha'))}
+                        msg = ''
+                        if stop_:
+                            view, found, focus, hush = 'found', {'wd': wd0, 'tags': tags, 'b': battle_now}, 'go', time.time() + KEY_HUSH
+                        else:
+                            view = 'fight'
+                            scr.timeout(600)  # 기록을 한 줄씩 — 체육관 배틀과 같게
+                    else:  # 배틀 없이 바로 볼 화면(첫 포켓몬 · 배틀 자료 없음)
+                        view, ball_pick, focus, msg = 'wild', default_ball(st), 'throw_sel', met_text(wd0)
             elif act in ('throw', 'super', 'hyper', 'master', 'cherish') and st['wild']:
                 n, eggs0, ditto, dsh = shown(st['wild']), sum(st.get('egg_bag', {}).values()), st['wild'].get('disguise'), st['wild'].get('shiny')
-                real = st['wild'].get('form') or st['wild']['id']
+                real, wd0, tags = st['wild'].get('form') or st['wild']['id'], dict(st['wild']), wild_tags(st, st['wild'], None, 0)
+                known, shiny0 = have_kind(st, real), real in st['shiny'] or any(m['id'] == real and m.get('shiny') for m in st['box'])
+                d0 = sum(1 for c in st['caught'] if gen(c) == gen(sp(real)))
                 r = throw(st, t, kind={'throw': 'ball'}.get(act, act))
-                msg = {'caught': L(f'신난다! {name(n)}(을)를 잡았다!', f'Gotcha! {name(n)} was caught!'),
-                       'missed': L('아깝다! 볼에서 빠져나왔다.', 'Argh! It broke free.'),
-                       'fled': L(f'{name(n)}(은)는 도망쳐 버렸다…', f'{name(n)} ran away…'),
+                msg = {'missed': L('아깝다! 볼에서 빠져나왔다.', 'Argh! It broke free.'),
                        'raidonly': L('레이드 보스에겐 레이드볼만 던질 수 있다.', 'Only Raid Balls work on a raid boss.'),
-                       'needhyper': L(f'{name(n)}(은)는 하이퍼볼·마스터볼로만 잡힌다! [교환] → [몬스터볼]에서 바꿔 오자.',
-                                      f'Only an Ultra or Master Ball works on {name(n)}! Swap balls in [trade] → [balls].'),
-                       None: L('그 볼이 없다.', "You don't have that ball.")}[r]
-                if r == 'caught' and ditto and sp(real) in ZORUA:
-                    msg += L(f' …앗! {name(n)}의 모습이 일그러진다… 환영이 풀렸다! 정체는 {"✨" if dsh else ""}{name(real)}(이)였다!',
-                             f' …Huh? {name(n)} is warping… the illusion breaks! It was a {"✨" if dsh else ""}{name(real)}!')
-                elif r == 'caught' and ditto:
-                    msg += L(f' …어라? {name(n)}의 모습이 흐물흐물 녹아내린다… 정체는 {"✨" if dsh else ""}메타몽이었다!',
-                             f' …Huh? {name(n)} is melting away… it was a {"✨" if dsh else ""}Ditto all along!')
-                if r == 'caught' and sum(st.get('egg_bag', {}).values()) > eggs0:
-                    msg += L(' 풀숲에서 알도 하나 주웠다!', ' Found an egg in the grass too!')
-                if not st['wild']:  # 잡았거나 도망갔으면 메인으로
-                    view = 'main'
+                       'needhyper': L(f'{name(n)}{jo(name(n), "은", "는")} 하이퍼볼·마스터볼로만 잡힌다', f'Only an Ultra or Master Ball works on {name(n)}'),
+                       None: L('그 볼이 없다.', "You don't have that ball.")}.get(r, '')
+                if r in ('caught', 'fled'):  # 결과 화면 — 전엔 그림이 사라지고 메인의 한 줄로 끝났다(2026-12-21 시안 A)
+                    if r == 'caught':
+                        m = st['box'][-1]
+                        nm = ('✨' if dsh else '') + ('◆' if m.get('alpha') else '') + name(real)
+                        g_ = gen(sp(real))
+                        lines = []
+                        if ditto:  # 정체 공개 — 그림도 진짜 모습으로 바뀐다
+                            lines.append(L(f'…어라? {name(n)}의 모습이 흐물흐물 녹아내린다… 정체는 {nm}!', f'…Huh? {name(n)} is melting away… it was {nm}!') if sp(real) == DITTO else
+                                         L(f'…앗! {name(n)}의 모습이 일그러진다… 환영이 풀렸다! 정체는 {nm}!', f'…Huh? {name(n)} is warping… the illusion breaks! It was {nm}!'))
+                        egg_n = sum(st.get('egg_bag', {}).values()) - eggs0
+                        lines += [f'Lv.{box_level(m)} · {iv_text(m, False)}', L('받은 것  몬스터볼 +1', 'Got  Poké Ball +1') + (L(' · 알 +1', ' · egg +1') if egg_n > 0 else ''), research_text(st, sp(real))]
+                        sub_ = L('✨ 처음 보는 색', '✨ a new colour') if dsh and not shiny0 else \
+                            (L('새 종', 'NEW') + (f' · {g_}' + L('세대 도감', ' gen Pokédex') + f' {d0} → {d0 + 1}' if real in DEX else L(' · 리전폼', ' · regional form'))) if not known else \
+                            L(f'가진 종 · 가방 {sum(x_["id"] == real for x_ in st["box"])}마리', f'owned · {sum(x_["id"] == real for x_ in st["box"])} in the bag')
+                        got_now = {'n': real, 'shiny': bool(dsh), 'won': True, 'title': L('잡았다! ', 'Gotcha! ') + nm, 'sub': sub_, 'lines': lines}
+                        special_ = not known or dsh or DEX[sp(real)][5] or ditto
+                    else:
+                        nm = wild_name(wd0)
+                        got_now = {'n': n, 'shiny': bool(dsh and not ditto), 'won': False, 'title': L(f'{nm}{jo(nm, "은", "는")} 도망쳐 버렸다…', f'{nm} ran away…'),
+                                   'sub': ' · '.join(x_ for x_, _ in tags), 'lines': []}
+                        special_ = True
+                    view, focus, hush = 'got', None, time.time() + (KEY_HUSH if special_ else 0)
             elif act == 'run' and st['wild']:
                 if st['wild'].get('raid'):  # 레이드 보스를 놓아주면 그 주 레이드는 끝
                     raid_done(st)
-                msg, st['wild'], view = L('무사히 도망쳤다.', 'Got away safely.'), None, 'main'
+                msg, st['wild'], view = L('무사히 도망쳤다', 'Got away safely'), None, 'main'
             save(st)
 
 
@@ -4895,9 +5129,9 @@ def selftest():
     assert memo_w(hearts({})) == len(FRIEND_LV)  # 하트는 cw 1칸씩 — 이름 줄 폭 계산과 같게
     # 동료 둘째 줄은 친밀도(다음 단계까지), 물약 병은 [가방] 버튼에 비율로(2026-12-14 사용자)
     assert with_hearts('가' * 26, {'friend': 12}, 60) == '가' * 26 + ' ♥♡♡♡♡' and with_hearts('가' * 28, {'friend': 12}, 60) == '가' * 28
-    assert friend_text({'friend': 12}).endswith('♥♡♡♡♡ 12/25') and friend_text({'friend': 100}).endswith(L('단짝', 'best friends'))
+    assert friend_text({'friend': 12}).endswith('♥ 12/25') and friend_text({'friend': 100}).endswith(L('단짝', 'best friends'))
     pb = {**new_state(), 'potion': POTION_MAX // 4, 'potion_base': 0}
-    assert bag_label(pb, 0).endswith('🧪25%') and bag_label({**pb, 'potion': POTION_MAX}, 0).endswith(L('🧪가득', '🧪full'))
+    assert '🧪25%\n' in bag_label(pb, 0) and str(POTION_MAX // 4 // STAGE_XP[0]) in bag_label(pb, 0).split('\n')[1] and L('🧪가득', '🧪full') in bag_label({**pb, 'potion': POTION_MAX}, 0)
     class DittoRng:  # 메타몽을 뽑고, 피카츄로 변신, 이로치·우두머리는 아님
 
         def random(self): return 0.5
@@ -4968,7 +5202,7 @@ def selftest():
     assert change(cp, 0, 0) == ('iv', 1) and cp['box'][0]['iv'] == [15, 4, 15, 15, 15, 15]
     assert change(cp, 0, 0) == ('ivmax', 1) and cp['box'][0]['iv'] == [15] * 6 and change_options(cp, 0) == []
     eg2 = {**new_state(), 'eggs': [{'id': 1, 'base': 0, 'need': 125_000}, {'id': 4, 'base': 50_000, 'need': 75_000}]}
-    assert [(round(f, 2), km) for _, f, km in egg_lines(eg2, 100_000)] == [(0.8, 7), (0.67, 5)] and len(egg_lines(eg2, 0)) == 2  # 알마다 따로, 빠른 순
+    assert [(round(f, 2), km) for _, f, km, _ in egg_lines(eg2, 100_000)] == [(0.8, 7), (0.67, 5)] and len(egg_lines(eg2, 0)) == 2  # 알마다 따로, 빠른 순
     assert [egg_km({'need': k * EGG_STEP}) for k in (10, 15, 20, 25, 40, 120)] == [2, 5, 5, 7, 10, 12]
     ek = {**new_state(), 'eggs': [{'id': 798, 'base': 0, 'need': 250_000}, {'id': 123, 'base': 0, 'need': 125_000}]}  # 옛 알(km 없음)도 부화한다
     weekly(ek)['done'] = True  # 이번 주 과제가 마침 '알 부화'면 그 보상까지 섞여 날짜 따라 깨졌다(2026-11-09)
@@ -5455,12 +5689,12 @@ def selftest():
     assert daily(dq, '2026-11-20')['n'] == 0 and not dq['daily']['done']  # 다음 날은 새 과제
     assert len({daily(new_state(), f'2026-12-{d:02d}')['kind'] for d in range(1, 29)}) > 1  # 날마다 바뀐다
     tq = new_state()  # 이룬 과제·받은 오늘 보상 줄은 메인에서 숨는다(2026-12-14 사용자)
-    assert daily_text(tq).startswith(L('일일 과제', 'Daily')) and weekly_text(tq).startswith(L('주간 과제', 'Weekly'))
+    assert daily_row(tq)[0] == L('일일', 'Day') and weekly_row(tq)[0] == L('주간', 'Week')
     daily(tq)['done'] = weekly(tq)['done'] = True
-    assert daily_text(tq) == weekly_text(tq) == ''
-    assert today_text(tq, '2026-12-14', 1).startswith(L('오늘 push', 'push/PR'))
+    assert daily_row(tq) is weekly_row(tq) is None
+    assert today_row(tq, '2026-12-14', 1)[0] == L('오늘', 'Now')
     tq['rewarded'] = ['2026-12-14']
-    assert today_text(tq, '2026-12-14', 3) == ''
+    assert today_row(tq, '2026-12-14', 3) is None
     sw = new_state()
     sw['rewarded'], sw['weekly'] = ['2026-10-19', '2026-10-20', '2026-10-25', '2026-10-26'], {'key': '2026-W43', 'kind': 'ship', 'n': 0, 'done': False}
     assert weekly(sw, '2026-W43')['n'] == 3  # ship 은 보상받은 날 중 이번 주(월~일) 날짜 수
@@ -6031,7 +6265,8 @@ def selftest():
         got_.append(hu['wild'].get('form') or hu['wild']['id'])
         hu['wild'] = None
     assert len(got_) == 300 and {gen(sp(n)) for n in got_} == {1} and 0.17 < sum(map(is_legend, got_)) / 300 < 0.34  # 전설·환상 합쳐 25%
-    assert '1' in explore_place(hu) and '25%' in hunt_text(hu) and '%' not in hunt_text({**hu, 'hunt': 0})
+    hu['used'] = 0
+    assert '1' in explore_label(hu, 0)[1] and max(map(memo_w, explore_label(hu, 0))) <= 11 and '25%' in hunt_text(hu) and '%' not in hunt_text({**hu, 'hunt': 0})
     sm = {**hu, 'box': [{'id': n, **({'shiny': True} if n == 151 else {})} for n in hu['caught']]}  # 이로치 뮤만 있어도 뮤를 가진 것 — 전설 다섯 종이 같은 몫
     ws_ = dict(zip(hunt_pool(sm, 1), old_weights(hunt_pool(sm, 1), boxed(sm))))
     assert abs(ws_[151] - ws_[150]) < 1e-9 and boxed(sm, True) == {151} and 151 not in boxed(sm, False)
@@ -6042,6 +6277,14 @@ def selftest():
     sky_, water_ = hunt_pool({**hu, 'habitat': 'sky'}, 1), hunt_pool({**hu, 'habitat': 'water'}, 1)
     assert [n for n in sky_ if n in DEX] == [145] and 144 in water_ and 145 not in water_
     TYPES.clear()
+    # 시안 A 부품(2026-12-21) — 조사 · 발견에서 멈출 야생 · 태그(변신은 겉모습으로) · 과제 줄 폭
+    assert [jo(x, '이', '가') for x in ('뮤츠', '이상해꽃', '메가뮤츠 X')] == ['가', '이', '가']
+    wt = {**new_state(), 'caught': [19, 150], 'box': [{'id': 19}]}
+    assert not wild_special(wt, {'id': 19}) and all(wild_special(wt, x) for x in ({'id': 19, 'shiny': True}, {'id': 19, 'alpha': True}, {'id': 150}, {'id': 1}))
+    assert not wild_special(wt, {'id': DITTO, 'disguise': 19, 'shiny': True}) and met_text({'id': DITTO, 'disguise': 19, 'shiny': True}).count(name(19)) == 1
+    assert L('처음 보는 색', 'new colour') in wild_tags(wt, {'id': 19, 'shiny': True})[0][0] and wild_tags(wt, {'id': 1})[0][0] == L('새 종', 'NEW')
+    for tr in [weekly_row({**new_state(), 'weekly': {'key': week_key(), 'kind': kd, 'n': 0, 'done': False}}) for kd, *_ in WEEKLY] + [today_row(wt, '2026-12-14', 0)]:
+        assert memo_w(task_line(tr, 46)) <= 46 and f'{tr[2]}/{tr[3]}' in task_line(tr, 42) and memo_w(task_line(tr, 42)) <= 42, task_line(tr, 46)
     # 증표 — MARK_RATE 밖이면 없음, 안이면 하나(우두머리 증표는 뽑히지 않음) · 칭호
     assert roll_mark(type('R', (), {'random': lambda s: 0.5})()) is None
     assert roll_mark(type('R', (), {'random': lambda s: 0.0, 'choices': lambda s, k, weights: [k[weights.index(0) - 1]]})()) in MARKS
