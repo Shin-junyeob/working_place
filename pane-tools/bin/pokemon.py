@@ -2601,7 +2601,7 @@ def move_geo(btns, focus, key):
             return to if any(b[3] == to for b in btns) else cur[3]
         return min(cands, key=lambda b: (abs(b[0] - y), abs(b[1] - x)))[3] if cands else cur[3]
     right = key == curses.KEY_RIGHT
-    cands = [b for b in btns if (b[1] > x if right else b[1] < x) and b[3] != cur[3]]
+    cands = [b for b in btns if (b[1] > x if right else b[1] < x) and b[3] not in (cur[3], 'close')]  # → Enter 로 게임이 닫혔다(2026-12-22 사용자)
     return min(cands, key=lambda b: (abs(b[0] - y), abs(b[1] - x)))[3] if cands else cur[3]
 
 
@@ -3458,6 +3458,7 @@ def toggle_showcase(st, b):
 
 
 STAGE_ROWS = 5  # 만남 화면들(발견·배틀·볼·결과·세대 개방)의 그림 높이 — 패널 구석에 작게 두고 쓰는데 14줄로 커졌다(2026-12-21 사용자). 큰 패널이어도 그대로
+QUIT_HUSH = 0.8  # 메인으로 막 돌아온 뒤 이 시간(초) 안의 q·Esc 는 닫기로 치지 않는다(2026-12-22 사용자 — 자꾸 튕긴다)
 KEY_HUSH = 0.4  # 새 세대가 열린 화면(세대마다 한 번)에서만 키를 받지 않는 시간(초). ✨·전설·환상 발견에도 걸었더니 Enter 가 씹힌다고 해서 뺐다(2026-12-22 사용자).
 # 그 전엔 새 종·볼·결과 화면에도 걸었더니
 # Enter 0.15초 연타에 한 마리 11번(4번이면 되는데)이라 렉처럼 느껴졌다(2026-12-22 사용자)
@@ -3573,6 +3574,7 @@ def main(scr):
     init_type_colors()
     gold = curses.color_pair(feed.NEEDS_PAIR) | curses.A_BOLD  # 이로치 이름 — 256색 220(#ffd700)
     view, top, msg, dg, sel = 'main', 0, '', 0, 0  # dg: 도감 쪽(0 전체 · 세대 · 리전폼 · 특수 모습) · sel: 가방·도감에서 커서가 놓인 줄
+    was_view, home_at = 'main', 0  # 직전 화면 · 메인으로 돌아온 시각
     info, dmiss = None, False  # 도감 상세로 보고 있는 번호 · 도감에서 못 가진 것만(Tab)
     gsel, battle_now, wr_cache, confirm = None, None, {}, None
     gym_ok, gpick = None, 0  # 낮은 승률·이미 이긴 곳을 알고도 도전하기로 한 상대 · 팀 고르기에서 고른 쪽(0 내 팀 · 1 추천)
@@ -3638,7 +3640,7 @@ def main(scr):
         stamp = code_stamp()
         if stamp != code_seen:
             code_seen, code_at = stamp, time.time()
-        elif stamp != code_mine and time.time() - code_at >= 5:
+        elif stamp != code_mine and time.time() - code_at >= 5 and view == 'main':  # 하던 화면에서 메인으로 튕기지 않게, 메인에 왔을 때(2026-12-22 사용자)
             with open(self_path, encoding='utf-8') as f:
                 restartable = 'os.execv(' in f.read()
             if restartable:
@@ -4739,6 +4741,8 @@ def main(scr):
                 pass
             need = need if need and need[0] not in rec_pre else None
         # 커서가 0.25초 멈추면 시작한다 — 줄마다 띄웠다 끊으면 목록을 훑을 때 버벅인다. 계산 중에는 끝나는 대로 보이게 자주 깬다
+        if view != was_view:
+            was_view, home_at = view, time.time() if view == 'main' else 0
         poll = view in ('gyms', 'raids', 'gym') and (1 if done else 250 if need or rec_job else 0)
         if poll:
             scr.timeout(poll)
@@ -4765,6 +4769,8 @@ def main(scr):
         step = WHEEL_STEP if wheel else 1
         if key == curses.KEY_MOUSE and mb & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED) and any(a == 'enter' and my == by and x0 <= mx < x1 for by, x0, x1, a in btns):
             key = ord('\n')  # 목록 화면의 첫 버튼 = Enter
+        if view == 'main' and key in (ord('q'), 27) and time.time() - home_at < QUIT_HUSH:  # 하위 화면에서 q 를 두 번 눌러도 게임까지 닫히지 않게
+            key = -1
         if view == 'found' and key in (ord('q'), 27):  # 만남을 버리지 않게 — q 도 배틀로
             key = ord('\n')
         if view == 'fight' and key in (ord('x'), ord('X')):  # 연출 단계 — PC 설정 battle_fx: 자동 → 전체 → 끔
@@ -6864,6 +6870,8 @@ def selftest():
     assert abs(sum(a_[1:]) - sum(b_[1:])) < 1e-9 and a_[0] == b_[0] and abs(b_[3] / b_[1] - 10) < 1e-9
     lr['research'] = {'150': {'c': 3}}
     assert not any(is_legend(n) for n, _ in wild_odds(lr))
+    cb_ = [(1, 48, 61, 'explore', ''), (20, 48, 61, 'gyms', ''), (23, 52, 61, 'close', '')]
+    assert all(move_geo(cb_, f_, k_) != 'close' for f_ in ('explore', 'gyms') for k_ in (curses.KEY_LEFT, curses.KEY_RIGHT, curses.KEY_UP, curses.KEY_DOWN))
     print('pokemon selftest ok')
 
 
