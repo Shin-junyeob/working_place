@@ -18,7 +18,7 @@
 - 야생 배틀·친밀도(2026-12-14 사용자): 풀숲에서 만나면(레이드 보스 빼고) 동료가 일대일 자동 배틀(wild_fight — 야생은 막 잡은 그 종의 레벨·개체값,
   우두머리는 ALPHA_BOOST). 이겨야 볼을 던지고(포획 확률은 그대로), 지면 야생은 도망친다(본 것은 남는다). 동료가 없거나 배틀 자료가 없으면 배틀 없이.
   친밀도는 포켓몬마다(m['friend'] — 동료를 바꿔도 남는다): 야생 승 +FRIEND_WIN · 패 +FRIEND_LOSE · 동료가 든 팀이 체육관·사천왕·타워·레이드를 이기면 +FRIEND_TEAM ·
-  일한 보상 +FRIEND_WORK · 동료일 때 알 부화 +FRIEND_HATCH. 단계 FRIEND_LV(10·25·45·70·100점) — 5단계면 단짝 리본(befriend), 능력치엔 상관없다. 메인·상세에 ♥♡.
+  일한 보상 +FRIEND_WORK · 동료일 때 알 부화 +FRIEND_HATCH. 단계 FRIEND_LV(10·25·45·70·100점) — 5단계면 단짝 리본(befriend), 능력치엔 상관없다. 메인·상세에 빨간 ♥ 와 흐린 점(put_hearts).
   동료는 한 마리 — 그림·팀·환생 동행 등은 그대로고 진화와는 상관없다. 아직 안 열린 세대로의 진화는 그 세대가 열린 뒤. 갈래가 여럿이면 아직 가방에 없는 모습을 먼저 고른다.
 - 체육관·사천왕은 그 세대 포켓몬만 나간다(팀의 다른 세대는 빠진다) — 세대마다 팀을 새로 키운다. 상대는 레벨
   +OPP_LV_BONUS 와 개체값(체육관 7~14 · 사천왕 14 · 챔피언 15)을 가진다(_battle.py). 내 레벨은 진화 단계 + 배틀 경험치인데, 경험치로
@@ -1034,7 +1034,18 @@ def friend_lv(m):
 
 
 def hearts(m):
-    return '♥' * friend_lv(m) + '♡' * (len(FRIEND_LV) - friend_lv(m))
+    """친밀도 단계 — 찬 만큼 ♥, 빈 칸은 점. ♡ 는 작은 글씨에서 ♥ 와 구분이 안 됐다(2026-12-22 사용자)."""
+    return '♥' * friend_lv(m) + '·' * (len(FRIEND_LV) - friend_lv(m))
+
+
+def put_hearts(scr, y, x, text, m, attr=0):
+    """하트가 든 글 — 찬 하트는 빨갛게, 빈 점은 흐리게 덧그린다. 잘려서 하트가 다 안 보이면 글만."""
+    end, at = put(scr, y, x, text, attr), text.rfind(hearts(m))
+    if at >= 0:
+        x += memo_w(text[:at])
+        for ch in hearts(m):
+            x = put(scr, y, x, ch, curses.color_pair(3) | curses.A_BOLD if ch == '♥' else curses.A_DIM)  # 줄 색(금색)과 섞으면 색 번호가 어긋난다
+    return end
 
 
 def with_hearts(text, m, room):
@@ -1044,9 +1055,9 @@ def with_hearts(text, m, room):
 
 
 def friend_text(m):
-    """메인 동료 둘째 줄 — '친밀도 ♥♡♡♡♡ 다음 ♥ 12/25', 5단계면 '단짝'. 하트는 전체 단계, 숫자는 다음 하트까지라 '다음 ♥' 를 붙인다(2026-12-21 시안 A)."""
+    """메인 동료 둘째 줄 — '친밀도 ♥···· 다음 12/25', 5단계면 '단짝'. 하트는 전체 단계, 숫자는 다음 하트까지라 '다음' 을 붙인다(2026-12-21 시안 A)."""
     f, lv = m.get('friend', 0), friend_lv(m)
-    return L('친밀도 ', 'Friendship ') + hearts(m) + ' ' + (L(f'다음 ♥ {f}/{FRIEND_LV[lv]}', f'next ♥ {f}/{FRIEND_LV[lv]}') if lv < len(FRIEND_LV) else L('단짝', 'best friends'))
+    return L('친밀도 ', 'Friendship ') + hearts(m) + ' ' + (L(f'다음 {f}/{FRIEND_LV[lv]}', f'next {f}/{FRIEND_LV[lv]}') if lv < len(FRIEND_LV) else L('단짝', 'best friends'))
 
 
 def bag_label(st, t):
@@ -3457,7 +3468,7 @@ def main(scr):
                 put(scr, sy, nx, plabel, gold if m.get('shiny') else curses.A_BOLD)
                 btns.extend((sy + r, 1, x0 - 2, 'partner_pick') for r in range(2))  # 동료를 누르면 동료 고르기(2026-11-05 사용자)
                 navbtns.append((sy, nx, nx + memo_w(plabel), 'partner_pick', plabel))
-                put(scr, sy + 1, px, fit(friend_text(m), max(4, x0 - px - 1)))
+                put_hearts(scr, sy + 1, px, fit(friend_text(m), max(4, x0 - px - 1)), m)
             notes = fold('💬 ' + note, max(10, lw - px - 1))[:4] if note else []  # 소식은 동료가 말하는 자리에
             for j, line in enumerate(notes):
                 put(scr, sy + 2 + j, px, line)
@@ -3798,7 +3809,7 @@ def main(scr):
                 + (f'  ({name(m["id"])})' if m.get('nick') else '') + f'  Lv{box_level(m)}'
             put(scr, 2, 1, fit(head, w - 2), (gold if sh else 0) | curses.A_BOLD)
             put(scr, 3, 1, fit(iv_text(m), w - 2), curses.A_DIM)
-            put(scr, 4, 1, fit(L(f'친밀도 {hearts(m)}  {friend_lv(m)}단계 · {m.get("friend", 0)}점', f'Friend {hearts(m)}  Lv{friend_lv(m)} · {m.get("friend", 0)} pts'), w - 2))  # 2026-12-14 사용자
+            put_hearts(scr, 4, 1, fit(L(f'친밀도 {hearts(m)}  {friend_lv(m)}단계 · {m.get("friend", 0)}점', f'Friend {hearts(m)}  Lv{friend_lv(m)} · {m.get("friend", 0)} pts'), w - 2), m)  # 2026-12-14 사용자
             put(scr, 5, 1, fit(L('증표  ', 'Mark     ') + (mark_name(mk) if mk else L('없음 — 야생이 드물게 달고 나온다', 'none — wild ones rarely carry one')), w - 2),
                 0 if mk else curses.A_DIM)
             put(scr, 6, 1, L(f'리본  {len(rs)}개', f'Ribbons  {len(rs)}'), 0 if rs else curses.A_DIM)
@@ -3843,7 +3854,10 @@ def main(scr):
                     if pslot == -1:
                         text = with_hearts(text, mm, w - 2)
                 btns.append((2 + k, 1, w - 1, ('pickrow', top + k)))
-                put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, attr | (curses.A_REVERSE if top + k == sel else 0))
+                if pslot == -1 and i is not None and top + k != sel:
+                    put_hearts(scr, 2 + k, 1, text, mm, attr)
+                else:
+                    put(scr, 2 + k, 1, text.ljust(w - 2) if top + k == sel else text, attr | (curses.A_REVERSE if top + k == sel else 0))
             if not rows:
                 put(scr, 2, 1, L('찾는 이름이 없다.', 'No match.'), curses.A_DIM)
             elif rows[sel] is not None:  # 고른 줄의 개체값 여섯 — 목록은 %만(2026-11-06 사용자)
@@ -5136,7 +5150,7 @@ def selftest():
     _battle.load = real_load
     BATTLE_DATA[:] = saved_bd
     # 친밀도 단계 10·25·45·70·100 — 5단계면 단짝 리본 한 번(소식), 동료를 바꿔도 점수는 그 포켓몬에
-    assert [friend_lv({'friend': k}) for k in (0, 9, 10, 24, 25, 45, 69, 70, 99, 100, 500)] == [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5] and hearts({'friend': 45}) == '♥♥♥♡♡'
+    assert [friend_lv({'friend': k}) for k in (0, 9, 10, 24, 25, 45, 69, 70, 99, 100, 500)] == [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5] and hearts({'friend': 45}) == '♥♥♥··'
     fr = {**new_state(), 'box': [{'id': 6, 'friend': 98}, {'id': 19}], 'partner': 0}
     assert befriend(fr, 1) == 1 and 'partner' not in fr['box'][0].get('ribbons', []) and befriend(fr, 1) and fr['box'][0]['ribbons'] == ['partner']
     assert [x['kind'] for x in fr['news']] == ['ribbon'] and befriend(fr, 5) and fr['box'][0]['ribbons'] == ['partner'] and len(fr['news']) == 1
@@ -5144,8 +5158,8 @@ def selftest():
     assert befriend(fr, FRIEND_HATCH) and fr['box'][1]['friend'] == 2 and fr['box'][0]['friend'] == 105 and befriend({**new_state()}, 3) == 0
     assert memo_w(hearts({})) == len(FRIEND_LV)  # 하트는 cw 1칸씩 — 이름 줄 폭 계산과 같게
     # 동료 둘째 줄은 친밀도(다음 단계까지), 물약 병은 [가방] 버튼에 비율로(2026-12-14 사용자)
-    assert with_hearts('가' * 26, {'friend': 12}, 60) == '가' * 26 + ' ♥♡♡♡♡' and with_hearts('가' * 28, {'friend': 12}, 60) == '가' * 28
-    assert friend_text({'friend': 12}).endswith('♥ 12/25') and friend_text({'friend': 100}).endswith(L('단짝', 'best friends'))
+    assert with_hearts('가' * 26, {'friend': 12}, 60) == '가' * 26 + ' ♥····' and with_hearts('가' * 28, {'friend': 12}, 60) == '가' * 28
+    assert friend_text({'friend': 12}).endswith('♥···· ' + L('다음', 'next') + ' 12/25') and friend_text({'friend': 100}).endswith(L('단짝', 'best friends'))
     pb = {**new_state(), 'potion': POTION_MAX // 4, 'potion_base': 0}
     assert '🧪25%\n' in bag_label(pb, 0) and str(POTION_MAX // 4 // STAGE_XP[0]) in bag_label(pb, 0).split('\n')[1] and L('🧪가득', '🧪full') in bag_label({**pb, 'potion': POTION_MAX}, 0)
     class DittoRng:  # 메타몽을 뽑고, 피카츄로 변신, 이로치·우두머리는 아님
