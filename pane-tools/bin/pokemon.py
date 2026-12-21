@@ -755,6 +755,9 @@ def wild_odds(st):
     pool, inbag = [n for n in wild_pool(st) if in_habitat(st, n)], boxed(st)
     fresh = [n for n in pool if n not in inbag and not evo_wild(n)][:WINDOW]
     bag = lambda n: BOXED_WEIGHT if n in inbag else 1  # noqa: E731 — 가방에 없는 종이 10배
+    if pool and not fresh and all(n in st['caught'] for n in pool):  # 진화형만 비었고 진화시킬 포켓몬은 이미 가방에 — 그 몇 종만 거듭 나올 까닭이 없다.
+        g = gen(pool[0])  # 그 세대 야생 전체에서 고르게(2026-12-22 사용자 — 2세대 96/100 에서 넷이 20%씩, 리아코 20마리). 다 채운 전설은 섞기 쪽(old_pool)에
+        return [(n, bag(n)) for n in DEX if gen(n) == g and wild_ok(n) and in_habitat(st, n) and (n in pool or not is_legend(n))]
     if not fresh:  # 남은 게 전부 가방 속 종·이전 세대 진화형이면 그것들 전부에서(진화형도 막히지 않게 보통 몫) — 앞 WINDOW 마리만 쓰니
         return [(n, bag(n)) for n in pool]  # 3세대 41종이 다 가방에 있을 때 스타팅 3종·포챠나만 돌아가며 나왔다(2026-11-09)
     front = pool[:pool.index(fresh[-1]) + 1]
@@ -5064,6 +5067,13 @@ def selftest():
     ev['caught'] = [n for n in ev['caught'] if n not in (152, 155, 158)]  # 스타팅 셋을 다시 후보로 — 다섯 마리(> WINDOW)
     ev['box'] += [{'id': n, 'xp': 0} for n in (152, 155, 158)]
     assert len(wild_pool(ev)) > WINDOW and dict(wild_odds(ev)) == {n: BOXED_WEIGHT for n in wild_pool(ev)}, wild_odds(ev)  # 다 가방에 — 서로 같은 몫
+    sp_ = unlock(new_state(), 2)  # 2세대 야생을 다 잡아 가방에 있고 스타팅 최종 진화형만 비었을 때 — 스타팅 셋만 돌지 않고 2세대 전체에서 고르게
+    sp_['caught'] += [n for n in DEX if gen(n) == 2 and n not in (154, 157, 160)]
+    sp_['box'] = [{'id': n} for n in sp_['caught']]
+    od_ = dict(wild_odds(sp_))
+    assert len(wild_pool(sp_)) == 3 and len(od_) > 50 and set(od_.values()) == {BOXED_WEIGHT} and all(gen(n) == 2 and not is_legend(n) for n in od_), len(od_)
+    sp_['caught'].remove(196)  # 아직 못 잡은 종이 남아 있으면 그쪽이 먼저
+    assert set(wild_odds(sp_)) == {(n, BOXED_WEIGHT) for n in wild_pool(sp_)}
     assert dex_hint(ev, 196) == L('진화 — ???에서 · 야생은 드묾', 'evolve from ??? · rare in the wild')
     odds = dict(wild_odds(dup))
     assert odds[25] == BOXED_WEIGHT and sorted(odds.values()).count(1) == WINDOW, odds
