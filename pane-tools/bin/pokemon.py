@@ -91,6 +91,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import sys
 import multiprocessing
 import time
@@ -6879,6 +6880,7 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['--selftest']:
         selftest()
     else:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C 에 게임이 튕기지 않게(2026-12-22 사용자) — 닫기는 q
         locale.setlocale(locale.LC_ALL, '')
         os.environ.setdefault('ESCDELAY', '25')
         focus_reporting(True)  # 허브가 바꿔 둔 영문 자판을 이 패널에서 나가고 들어올 때 맞춘다

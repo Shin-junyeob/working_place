@@ -14,6 +14,7 @@ import json
 import locale
 import math
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -388,6 +389,7 @@ if __name__ == '__main__':
     if a.selftest:
         selftest()
     else:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C(복사하려다 누른 것 포함)에 띄운 도구와 허브가 함께 죽었다(2026-12-22 사용자) — 띄우는 도구도 물려받는다. 닫기는 q
         locale.setlocale(locale.LC_ALL, '')
         os.environ.setdefault('ESCDELAY', '25')
         KITTY = kitty_ok()
