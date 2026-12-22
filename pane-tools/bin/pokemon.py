@@ -3126,7 +3126,16 @@ def attack_note(d, n, foes):
 def gym_rate(d, team, g, i, st=None):
     """그 체육관(또는 사천왕 연전) 승률."""
     opp = gym_opp(d, g, i, st)
-    return _battle.league_rate(d, team, opp) if i == 'L' else _battle.win_rate(d, team, opp)
+    r = _battle.league_rate(d, team, opp) if i == 'L' else _battle.win_rate(d, team, opp)
+    if r < 0.9:
+        return r
+    # 거의 이기는 쪽은 더 많이 돌려 센다 — 200판으로는 0.2% 지는 상대도 100% 로 보였다(2026-12-22 사용자)
+    return _battle.league_rate(d, team, opp, runs=400) if i == 'L' else _battle.win_rate(d, team, opp, runs=1000)
+
+
+def win_pct(r):
+    """승률 글 — 내림이라 한 판이라도 졌으면 100% 라고 하지 않는다."""
+    return f'{int(r * 100 + 1e-9)}%'
 
 
 def gym_rows(st):
@@ -3171,9 +3180,15 @@ def gym_gens(st):
     return range(1, opened_gen(st) + 1)
 
 
-def use_mine(mr, pick, pr):
-    """목록의 Enter 가 내 팀으로 나갈까 — 거의 이기거나(95%) 추천 팀보다 나쁘지 않으면."""
-    return mr >= 0.95 or bool(pick) and mr >= pr
+def team_key(i):
+    """도전할 팀을 기억하는 PC 설정 이름 — 배틀 타워와 그 밖(체육관·사천왕·레이드)을 따로."""
+    return 'team_tower' if i == 'T' else 'team_gym'
+
+
+def use_mine(i, mine):
+    """i 에 내 팀으로 나갈까 — 사용자가 Tab 으로 고른 그대로(처음엔 추천 팀). 승률을 보고 알아서 골랐더니 누가 나갈지 알 수 없었고
+    95% 넘는다고 내 팀이 나가 졌다(2026-12-22 사용자). 나갈 수 있는 내 팀이 없을 때만 추천 팀."""
+    return bool(mine) and _lang.get(team_key(i)) == 'mine'
 
 
 def gym_side(st, g, i, pick=None):
@@ -3748,16 +3763,17 @@ def main(scr):
             return mine, rate(mine), pick, rate(pick) if pick else 0.0
 
         def gym_foot(gs, at, n, hint):
-            """체육관·레이드 목록의 발치 — 상대 / 승률과 탐색 / [이길 팀으로 도전 Enter] [팀 고르기 t]."""
+            """체육관·레이드 목록의 발치 — 상대 / 승률과 탐색 / [고른 팀으로 도전 Enter] [팀 바꾸기 Tab]. 고른 팀 앞에 ●."""
             g, i = gs
             opp, (mine, mr, pick, pr), cost = gym_opp(BATTLE, g, i, st), gym_plan(gs), gym_cost(st, i)
             foes = L('사천왕 ', 'Elite Four ') + ' · '.join(L(*BATTLE['tnames'].get(tp, ['', ''])) for tp in _battle.LEAGUE[g][:_battle.ELITE_COUNT]) + L(' → 챔피언', ' → Champion') if i == 'L' else \
                 L('상대 ', 'Foe ') + ' · '.join(f'{name(n_)} Lv{lv}' for n_, lv, *_ in opp)
-            odds = (L(f'내 팀 {mr:.0%}', f'my team {mr:.0%}') if mine else L('내 팀 없음', 'no team')) + ' · ' + (L(f'추천 팀 {pr:.0%}', f'suggested {pr:.0%}') if pick else L('추천 팀 계산 중…', 'suggesting…'))
+            own = use_mine(i, mine)
+            odds = '●' * own + (L(f'내 팀 {win_pct(mr)}', f'my team {win_pct(mr)}') if mine else L('내 팀 없음', 'no team')) + ' · ' + '●' * (not own) + (L(f'추천 팀 {win_pct(pr)}', f'suggested {win_pct(pr)}') if pick else L('추천 팀 계산 중…', 'suggesting…'))
             list_foot(n, '', [(foes, 0), (L('승률 ', 'Odds ') + odds + L(f' · 탐색 {cost}회(남은 {tickets(st, t)})', f' · {cost} explores ({tickets(st, t)} left)') if w >= 56 else
                                              odds.replace(L('추천 팀', 'suggested'), L('추천', 'sug.')) + L(f' · 탐색 {cost}/{tickets(st, t)}', f' · {cost}/{tickets(st, t)}'), curses.A_DIM)],
-                      L('그래도 도전 Enter', 'fight anyway Enter') if gym_ok == gs and msg else (L('내 팀으로 도전 Enter', 'fight · my team Enter') if use_mine(mr, pick, pr) else L('추천 팀으로 도전 Enter', 'fight · suggested Enter')) if w >= 56 else L('도전 Enter', 'fight Enter'),
-                      hint, (L('팀 고르기 t', 'teams t') if w >= 56 else L('팀 t', 'team t'), 'gymteam'), at=at)
+                      L('그래도 도전 Enter', 'fight anyway Enter') if gym_ok == gs and msg else (L('내 팀으로 도전 Enter', 'fight · my team Enter') if own else L('추천 팀으로 도전 Enter', 'fight · suggested Enter')) if w >= 56 else L('도전 Enter', 'fight Enter'),
+                      hint, (L('팀 바꾸기 Tab', 'switch Tab') if w >= 56 else L('팀 Tab', 'team Tab'), 'teamtab'), at=at)
 
         def primary(lines, act, bw=SIDE_W - 1):
             """주 버튼 — 메인·발견·배틀·볼·결과 모두 오른쪽 위 1~4줄 한자리(2026-12-21 시안 A — 화면마다 옮겨 다녔다). 좁으면 맨 아래 줄 위에
@@ -4282,6 +4298,8 @@ def main(scr):
             kind, g = left[sel] if left else ('G', 1)
             gcol = gcol if kind != 'T' else 0
             put(scr, 1, 1, L(f'체육관 · 배지 {len(st.get("gym", {}))} · 챔피언 {len(st.get("league", {}))}', f'Gyms · {len(st.get("gym", {}))} badges · {len(st.get("league", {}))} champions'), curses.A_BOLD)
+            if kind == 'G' and w >= 56:
+                put(scr, 1, w - 1 - memo_w(L('P 장식', 'P show')), L('P 장식', 'P show'), curses.A_DIM)
             mark = lambda cur: '▶ ' if cur else '  '  # noqa: E731
             if not (narrow and gcol):
                 top = max(0, min(max(top, sel - body + 1), sel, len(left) - body))
@@ -4349,7 +4367,7 @@ def main(scr):
                 list_foot(gsub_n, '', [(L(*FORM_RAIDS[gsel[1]]), 0), (L(f'나올 모습 {n}가지', f'{n} forms') if n else raid_lock(st, gsel[1]), curses.A_DIM)], L('고르기 Enter', 'pick Enter') if n else None, L('← 뒤로', '← back'), at=gsub)
                 gsel = None
             elif gsel:
-                gym_foot(gsel, gsub if gcol else sel, gsub_n if gcol else sel_n, L('P 장식', 'P show') if kind == 'G' else '')
+                gym_foot(gsel, gsub if gcol else sel, gsub_n if gcol else sel_n, L('t 비교', 't compare'))
             else:
                 list_foot(sel_n, '', [(L(f'{g}세대 체육관 — 이긴 관 {sum(1 for i in range(8) if gym_won(st, g, i))}/8', f'Gen {g} gyms — {sum(1 for i in range(8) if gym_won(st, g, i))}/8 won') if kind == 'G' else L('오늘의 전설과 모습 레이드', "Today's legendary and form raids"), 0)],
                           L('안으로 Enter', 'open Enter'), L('↑↓ 고르기', '↑↓ pick'))
@@ -4367,7 +4385,7 @@ def main(scr):
                     (curses.A_REVERSE if k == sel else 0) | (0 if pts else curses.A_DIM))
                 btns.append((3 + k - top, 1, w - 1, ('gymrow', k)))
             if gsel:
-                gym_foot(gsel, sel, sel_n, '')
+                gym_foot(gsel, sel, sel_n, L('t 비교', 't compare'))
             else:
                 list_foot(0, '', [], None, '')
         elif view == 'gym':  # 팀 고르기 — 내 팀 / 추천 팀(2026-12-22 사용자). 목록의 Enter 는 이길 팀을 알아서 고르니 여기는 들여다볼 때만
@@ -4388,7 +4406,7 @@ def main(scr):
             y += y < end - 9
             for k, (label, ks, rate) in enumerate(((L('내 팀', 'My team'), mine, mr), (L('추천 팀', 'Suggested team'), pick, pr))):
                 cur = k == gpick
-                state = L('계산 중…', 'working…') if ks is None else L('나갈 포켓몬이 없다', 'nobody can enter') if not ks else L(f'승률 {rate:.0%}', f'{rate:.0%} to win')
+                state = L('계산 중…', 'working…') if ks is None else L('나갈 포켓몬이 없다', 'nobody can enter') if not ks else L(f'승률 {win_pct(rate)}', f'{win_pct(rate)} to win')
                 if y < end:
                     put(scr, y, 1, cell(('▶ ' if cur else '  ') + cell(label, 16) + state, w - 2), curses.A_REVERSE if cur else 0)
                     btns.append((y, 1, w - 1, ('gpick', k)))
@@ -4638,7 +4656,8 @@ def main(scr):
                     list_foot(len(rows), '', [(L(f'{item_name(f"stone:{rows[sel]}")} 1개 — RP {FORM_PRICE}', f'{item_name(f"stone:{rows[sel]}")} — {FORM_PRICE} RP'), 0),
                                               ((L(f'RP {use}', f'{use} RP') + (L(f' + 모자란 만큼 BP {FORM_PRICE - use}', f' + {FORM_PRICE - use} BP to fill') if use < FORM_PRICE else '')) if can else
                                                L(f'{FORM_PRICE - pts - bp} 모자란다 — RP {pts} · BP {bp}', f'{FORM_PRICE - pts - bp} short — RP {pts} · BP {bp}'), curses.A_DIM)],
-                              L('받기 Enter', 'get Enter') if can else None, L('←→ 탭', '←→ tab'))
+                              L('받기 Enter', 'get Enter') if can else None, L('←→ 탭', '←→ tab'),
+                              (L('정말 버리기 x', 'really drop x') if confirm and confirm[0] == 'rpdrop' else L('버리기 x', 'drop x'), 'rpdrop'))
         else:  # 도감 — 전체 · 세대 · 리전폼 · 특수 모습이 모두 같은 표(2026-12-22 시안 A)
             og, pages = opened_gen(st), dex_pages(st)
             dg = dg if dg in pages else 0
@@ -4857,9 +4876,12 @@ def main(scr):
             act, key = 'challenge', -1
         if view in ('gyms', 'raids') and gsel and key in (ord('t'), ord('T')):
             act, key = 'gymteam', -1
+        if view in ('gyms', 'raids') and gsel and key == 9:
+            act, key = 'teamtab', -1
         if view == 'gym':
             if key in (curses.KEY_UP, curses.KEY_DOWN):
                 gpick, msg = 1 - gpick, ''
+                _lang.put(team_key(gsel[1]), None if gpick else 'mine')
             elif key in (ord('\n'), ord('\r'), curses.KEY_ENTER):
                 act = 'challenge'
             elif key in (ord('s'), ord('S')) and gpick:
@@ -4901,6 +4923,8 @@ def main(scr):
                     tcol, key = 0, -1
                 elif go:
                     act, key = ('fexch' if tm == 2 else 'swap', sel), -1
+                elif key in (ord('x'), ord('X')) and tm == 2 and rows:
+                    act, key = 'rpdrop', -1
             elif key in (ord('f'), ord('F')):
                 tcol, searching, act, key = 1, True, None, -1
             elif key == 9:
@@ -4929,7 +4953,7 @@ def main(scr):
                     elif i in one[2]:
                         tidy_skip ^= {tidy_key(st, i)}
                     key = -1
-            if k0 != -1 and act not in ('send', 'sendall'):  # 다른 키를 누르면 확인과 앞 결과를 지운다
+            if k0 != -1 and act not in ('send', 'sendall', 'rpdrop'):  # 다른 키를 누르면 확인과 앞 결과를 지운다
                 confirm, msg = None, ''
         if view == 'use' and ukey in ('candy', 'potion') and key in (curses.KEY_LEFT, curses.KEY_RIGHT):  # 세대 쪽 — 찾기는 지운다(도감처럼)
             ug, top, sel, query, searching, confirm, key = (ug + (1 if key == curses.KEY_RIGHT else -1)) % (opened_gen(st) + 1), 0, 0, '', False, None, -1
@@ -5010,6 +5034,16 @@ def main(scr):
                     L(f'오잉!? {before}의 모습이… {name(f)}(으)로 바뀌었다!', f'What? {before} became {name(f)}!')
                 view, confirm, top, cap_n = 'bag', None, 0, 1
                 sel = max(0, min(bag_sel, len(bag_items(st)) - 1))  # 가방에서 고르던 아이템으로(다 썼으면 가까운 줄)
+            act = None
+        if act == 'rpdrop' and view == 'trade' and tm == 2 and (rows := form_rows(st)):  # 남은 RP 버리기 — x 두 번(2026-12-22 사용자)
+            p = rows[max(0, min(sel, len(rows) - 1))]
+            pts = st['rpts'][str(p)]
+            if confirm != ('rpdrop', p, pts):  # 되돌릴 수 없으니 한 번 더 — 그사이 RP 가 늘었으면 다시 묻는다
+                confirm, msg = ('rpdrop', p, pts), L(f'한 번 더 x — RP {pts}을 버린다, 되돌릴 수 없다', f"x again to drop {pts} RP — can't be undone")
+            else:
+                st['rpts'].pop(str(p))
+                save(st)
+                confirm, msg = None, L(f'{name(p)} RP {pts}을 버렸다.', f'Dropped {pts} RP of {name(p)}.')
             act = None
         if act in ('send', 'sendall') and view == 'trade':
             rows = trade_rows(st, act == 'sendall' or tdup, query)  # 화면에 보이는 것 그대로 — 적힌 수 = 실제로 줄어드는 수
@@ -5211,16 +5245,19 @@ def main(scr):
                 save(st)
                 view = 'main'
             act = None
-        if act == 'gymteam' and gsel:  # 팀 고르기 — 목록의 Enter 가 쓸 팀에서 시작
-            _, mr, pick, pr = gym_plan(gsel)
-            view, gpick, msg = 'gym', 0 if use_mine(mr, pick, pr) else 1, ''
+        if act == 'teamtab' and gsel:  # Tab — 내 팀 ↔ 추천 팀. 고른 대로 계속 간다(PC 설정)
+            mine, act, gym_ok = gym_plan(gsel)[0], None, None  # 팀이 바뀌면 낮은 승률은 다시 묻는다
+            msg = '' if mine else L('나갈 수 있는 내 팀이 없어 추천 팀으로 나간다', 'None of your team can enter, so the suggested team goes')
+            _lang.put(team_key(gsel[1]), None if not mine or use_mine(gsel[1], mine) else 'mine')
+        if act == 'gymteam' and gsel:  # 팀 비교 — 지금 고른 팀에서 시작
+            view, gpick, msg = 'gym', 0 if use_mine(gsel[1], gym_plan(gsel)[0]) else 1, ''
         if act == 'apply' and view == 'gym' and (pick := gym_plan(gsel)[2]):
             st['team'] = list(pick)
             save(st)
             msg = L('추천 팀을 메인 팀으로 저장했다.', 'Saved the suggested team as your team.')
         if act == 'challenge' and gsel and view in ('gyms', 'raids', 'gym'):
             mine, mr, pick, pr = gym_plan(gsel)
-            if not pick and (gpick if view == 'gym' else mr < 0.95):  # 추천이 아직이면 — 하던 계산을 기다리거나 여기서 한다
+            if not pick and (gpick if view == 'gym' else not use_mine(gsel[1], mine)):  # 추천이 아직이면 — 하던 계산을 기다리거나 여기서 한다
                 put(scr, h - 2, 1, cell(L('추천 팀을 계산하는 중…', 'Working out a team…'), w - 2), curses.A_BOLD)
                 scr.refresh()
                 rk, cands, opp = rec_inputs(BATTLE, st, gsel)
@@ -5229,7 +5266,7 @@ def main(scr):
                 if not rec_pre.get(rk):
                     rec_pre[rk] = rec_run(BATTLE, cands, opp, gsel)
                 mine, mr, pick, pr = gym_plan(gsel)
-            own = not gpick if view == 'gym' else use_mine(mr, pick, pr) or not pick
+            own = not gpick if view == 'gym' else use_mine(gsel[1], mine) or not pick
             side, rate = (None, mr) if own else (list(pick or []), pr)
             team = gym_side(st, *gsel, side)
             free = gsel[1] == 'R' and raid_state(st)['won']  # 이미 이긴 전설 레이드 — 까닭만 말한다(fight)
@@ -5324,6 +5361,7 @@ def main(scr):
                 gcol, gsub = 1, act[1]
         elif isinstance(act, tuple) and act[0] == 'gpick':
             gpick = act[1]
+            _lang.put(team_key(gsel[1]), None if gpick else 'mine')
         elif isinstance(act, tuple) and act[0] == 'pin':
             msg = toggle_showcase(st, act[1])
             save(st)
@@ -6867,7 +6905,12 @@ def selftest():
     if (gd := _battle.load()):
         assert gym_next(gp, 1) == 0 and fight(gp, 0, gd, 1, 0, random.Random(1), pick=[1])[0] is True
         assert gp['team'] == [0] and gp['box'][0]['bxp'] == 90000 < gp['box'][1]['bxp'] and gym_next(gp, 1) == 1 and gym_won(gp, 1, 0)
-    assert use_mine(0.96, [1], 1.0) and not use_mine(0.4, None, 0.0) and use_mine(0.4, [1], 0.4) and not use_mine(0.4, [1], 0.9)
+    lg_, _lang.get = _lang.get, lambda k, d=None: {'team_tower': 'mine'}.get(k, d)  # 고른 팀 그대로 — 타워와 체육관 따로, 내 팀이 비면 추천(2026-12-22)
+    try:
+        assert win_pct(0.999) == '99%' and win_pct(1.0) == '100%' and win_pct(0.29) == '29%'
+        assert use_mine('T', [1]) and not use_mine('T', []) and not use_mine(3, [1]) and not use_mine('L', [1])
+    finally:
+        _lang.get = lg_
     # 잡기 연구가 남은 전설은 다 잡은 세대에서도 계속 나온다(2026-12-23) — 한 종 5%, 채우면 빠진다
     lr = new_state(); lr['seen'] = lr['caught'] = [n for n in DEX if gen(n) == 1 and n != 2]
     lr['box'] = [{'id': n} for n in lr['caught']]
