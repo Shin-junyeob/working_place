@@ -5271,7 +5271,7 @@ def main(scr):
             team = gym_side(st, *gsel, side)
             free = gsel[1] == 'R' and raid_state(st)['won']  # 이미 이긴 전설 레이드 — 까닭만 말한다(fight)
             ask = '' if gym_ok == gsel or not team or free or tickets(st, t) < gym_cost(st, gsel[1]) else \
-                L(f'이길 확률이 {rate:.0%} — 그래도 하려면 한 번 더 Enter', f'Only {rate:.0%} to win — Enter again to try') if rate < 0.5 else \
+                L(f'이길 확률이 {win_pct(rate)} — 그래도 하려면 한 번 더 Enter', f'{win_pct(rate)} to win — Enter again to try') if rate < (1 if gsel[1] == 'T' else 0.5) else \
                 L('이미 이긴 곳 — 다시 하려면 한 번 더 Enter', 'Already beaten — Enter again to replay') if gym_won(st, *gsel) else ''
             if ask:  # Enter 연타로 탐색 기회가 새지 않게 — 한 번 답하면 그 상대에게는 질 때까지 다시 묻지 않는다
                 gym_ok, msg = gsel, ask
@@ -5283,7 +5283,7 @@ def main(scr):
                     msg = ev
                 else:
                     save(st)
-                    gym_ok = gsel if won else None
+                    gym_ok = gsel if won and gsel[1] != 'T' else None  # 타워는 판마다 상대가 바뀐다 — 첫 승 뒤 경고가 도전 내내 꺼져 9% 판에도 그냥 나갔다(2026-12-22)
                     ups = [(n, lv, box_level(st['box'][k])) for k, n, lv in team if box_level(st['box'][k]) > lv]
                     gain = GYM_WIN_XP + 10 * (8 if gsel[1] in ('L', 'R', 'T') or gsel[1] in FORM_RAIDS else gsel[1]) if won else GYM_LOSE_XP
                     tw = tower_state(st)
