@@ -3112,7 +3112,7 @@ def ahead_take(out, job):
 
 def ahead_stop(job):
     p, rx = job
-    p.terminate()
+    p.kill()  # rec_stop 과 같은 까닭 — terminate 면 자식이 게임 화면을 닫는다(2026-12-22 사용자, 타워에서 레벨이 오를 때마다 튕겼다)
     p.join()
     rx.close()
 
@@ -7314,6 +7314,8 @@ def selftest():
     assert tower_eff('safe', 0.99, 1.0) == 1.0 and tower_eff('mine', 0.09, 1.0) == 0.09 and tower_eff(None, 1.0, 0.9) == 0.9 and tower_eff('mine', 0.0, 0.8, False) == 0.8
     sl_ = [('send', 'me', 6, 50, 100, 1.0, 100), ('send', 'foe', 9, 50, 80, 1.0, 80), ('hit', 'foe', 9, 6, 50, 1, 50, 100, 1), ('hit', 'me', 6, 9, 80, 1, 0, 80, 1)]
     assert side_left(sl_, 'me', 2) == 0.75 and side_left(sl_, 'foe', 2) == 0.5
+    with open(os.path.abspath(__file__), encoding='utf-8') as f:  # 갈라 띄운 자식을 SIGTERM 으로 끝내면 물려받은 curses 처리기가 게임 화면을 닫는다 — 두 번 들어왔던 실수
+        assert '.termi' + 'nate()' not in f.read()
     print('pokemon selftest ok')
 
 
