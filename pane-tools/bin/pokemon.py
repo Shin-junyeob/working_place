@@ -3049,6 +3049,7 @@ def rec_run(d, cands, opp, gsel):
 def rec_child(tx, d, cands, opp, gsel):
     """따로 뜬 프로세스에서 [추천]을 계산해 보낸다(실패는 False). 스레드로 돌 때는 화면과 GIL 을 나눠 써
     계산하는 동안 키 반응이 6배 느렸다 — 레이드·타워 렉(2026-12-18 사용자)."""
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)  # 물려받은 curses 종료 처리기가 부모의 화면을 닫지 않게(rec_stop)
     sys.stderr = open(os.devnull, 'w')  # 자식의 오류 글이 게임 화면에 찍히지 않게
     try:
         os.nice(10)
@@ -3088,7 +3089,7 @@ def rec_take(out, job, wait=False):
 def rec_stop(out, job):
     """다른 상대로 넘어갔다 — 하던 계산을 끊고 자리를 비운다(그 상대로 돌아오면 다시)."""
     k, p, rx = job
-    p.terminate()
+    p.kill()  # terminate(SIGTERM)는 자식이 물려받은 curses 처리기를 불러 게임 화면이 닫혔다 — '튕김'(2026-12-22 사용자)
     p.join()
     rx.close()
     if out.get(k) is None:
@@ -6062,6 +6063,7 @@ def selftest():
     globals()['rec_run'] = lambda *a: time.sleep(30)
     job = rec_start(pre, 's', None, [], [], (1, 1))
     rec_stop(pre, job)  # 다른 상대로 넘어가면 끊고 자리를 비운다
+    assert job[1].exitcode == -signal.SIGKILL  # SIGTERM 이면 curses 처리기가 부모 화면을 닫는다
     assert 's' not in pre and not job[1].is_alive()
     globals()['rec_run'] = real_run
     assert EGG_SHINY == SHINY_RATE * 2 and RAID_SHINY == 1 / 64  # 알은 모두 야생의 2배 · 레이드는 그대로(2026-12-17 사용자)

@@ -16,6 +16,7 @@ import json
 import marshal
 import multiprocessing
 import os
+import signal
 import struct
 import sys
 import threading
@@ -594,6 +595,7 @@ STRIP_JOBS = 2  # 한 번에 만드는 그림 수 — 하나가 코어 하나·�
 def _bg(job):
     """따로 뜬 프로세스에서 job() — 스레드면 화면과 GIL 을 나눠 써 그동안 키 하나에 5초 걸렸다(2026-12-18 사용자).
     오류 글은 버린다(게임 화면에 찍히지 않게)."""
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)  # 물려받은 curses 종료 처리기가 부모의 화면을 닫지 않게
     sys.stderr = open(os.devnull, 'w')
     os.nice(10)
     job()
