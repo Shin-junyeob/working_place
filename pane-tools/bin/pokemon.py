@@ -56,7 +56,7 @@
   환상 MYTH_RESEARCH(포획·부화·진화로 얻으면 모두 잡기) · 진화 1(진화형이 있으면)을 채우면 도감 ★ 와
   RESEARCH_PRIZE(research_bump). 우두머리: 탐색의 ALPHA_RATE 로 붉은 눈의 큰 개체 — 포획률 절반, 볼 ALPHA_TRIES 번 안에 못 잡으면
   도망, 잡으면 개체값 최소 ALPHA_IV · 배틀 능력치 ×ALPHA_BOOST(alpha_x) · 박사에게·정리로 안 보낸다.
-- 레이드(체육관 왼쪽 열 맨 위, 탐색 RAID_COST — 전설 레이드는 하루 첫 도전 무료(raid_cost) · HP ×RAID_HP · 개체값 15 · 그 세대 8관 레벨 +2 · 모든 세대 팀):
+- 레이드(체육관 왼쪽 열 맨 위, 탐색 RAID_COST — 전설 레이드는 하루 첫 도전 무료(raid_cost) · HP ×RAID_HP · 개체값 15 · 그 세대 8관 레벨 +2(최대 내 최고 레벨 -RAID_LV_GAP) · 모든 세대 팀):
   전설 'R' — 날마다(raid_key) 열린 세대의 전설 하나(raid_boss), 이기면 레이드볼 RAID_BALLS 개로만 잡을 기회(가진 볼은 못 쓴다),
   잡든 놓치든 그날은 끝. 이기고 못 만난 보스는 날이 바뀌어도 한 번 나온다(raid_state 의 late — 기록의 'week' 칸이 날짜 키).
   [레이드] 한 줄 안에 전설·메가진화·거다이맥스·다른 모습(gym_right 'R'). 모습 'M'·'X'·'A'(FORM_RAIDS, 목록 화면 view 'raids') — 기본 종을 잡았고 세대가 열린 모습과(raid_forms) 그 모습으로 싸운다
@@ -138,7 +138,9 @@ ALPHA_RATE, ALPHA_IV, ALPHA_TRIES = 0.01, 12, 3  # 우두머리: 탐색 100번�
 ALPHA_BOOST = 1.1  # 우두머리 배틀 능력치 배수(2026-11-06 사용자)
 # 레이드 보스 HP 배수 · 레이드볼 · 도전 1번에 쓰는 탐색. 레이드는 모든 세대가 나간다 — 모든 세대 최종 진화형 중 고른 팀을 보스 레벨에 맞춰
 # 1~3세대 전설 17마리로 잰 승률(2026-10-30): ×40 개체값 7 49%·15 57%, ×48 40%·49%, ×56 28%·28%
-RAID_HP, RAID_BALLS, RAID_COST = 48, 3, 2  # 모든 레이드 같은 배수 — ×36 은 해 보니 바로 100%(2026-11-12 사용자, 다시 ×48)
+RAID_HP, RAID_BALLS, RAID_COST = 24, 3, 2  # 모든 레이드 같은 배수 — ×36 은 해 보니 바로 100%(2026-11-12 사용자, 다시 ×48)
+# 9세대까지 열리자 보스 Lv110 · 우리 최고 103 이라 최선의 팀도 전설 20종 평균 8%(17종이 5% 미만) — ×24 와 RAID_LV_GAP 으로 69%(2026-12-22 사용자)
+RAID_LV_GAP = 13  # 보스는 우리 쪽 최고 레벨보다 적어도 이만큼 낮다
 # 모습 레이드(2026-11-12 사용자 설계): 메가 M · 거다이맥스 X · 다른 모습 A — 상대가 그 모습. 이기면 그 모습 포인트 RAID_WIN_PTS,
 # 져도 RAID_LOSE_PTS(범위 안 무작위). FORM_PRICE 포인트로 [교환]에서 그 모습 아이템 1개 — 모자라면 타워 BP 로 채운다.
 # 거다이맥스 모습은 종족값이 기본과 같아 보스 능력치에 GMAX_BOOST 배(레이드다운 강함 — 메가·다른 모습은 그 모습 종족값이 이미 다르다).
@@ -3030,8 +3032,8 @@ def raid_lock(st, kind):
 
 
 def raid_level(g):
-    """레이드 보스 레벨 — 그 세대 8관 레벨 + 2."""
-    return 12 + 7 * 7 + (min(g, GENS) - 1) * 5 + _battle.OPP_LV_BONUS + 2
+    """레이드 보스 레벨 — 그 세대 8관 레벨 + 2, 다만 지금 키울 수 있는 최고 레벨(최종 진화형)보다 RAID_LV_GAP 낮은 데까지."""
+    return min(12 + 7 * 7 + (min(g, GENS) - 1) * 5 + _battle.OPP_LV_BONUS + 2, _battle.level(2, 10 ** 9, LEVEL_CAP[0]) - RAID_LV_GAP)
 
 
 def rec_inputs(d, st, gsel):
@@ -3099,7 +3101,7 @@ def rec_stop(out, job):
 def gym_opp(d, g, i, st=None):
     """체육관 상대 — 전설·환상은 나오지 않는다. i 가 'L' 이면 사천왕·챔피언 팀들 [[(종, 레벨)] × 5],
     'R' 이면 오늘의 전설 레이드 보스 하나, 'M'·'X'·'A' 면 모습 레이드 보스(g 가 그 모습 번호)
-    [(종, 8관 레벨 + 2, 개체값 15, HP ×RAID_HP[, 능력치 배수])]."""
+    [(종, raid_level, 개체값 15, HP ×RAID_HP[, 능력치 배수])]."""
     if i == 'T':
         return tower_opp(st)
     if i == 'R':
@@ -6602,7 +6604,7 @@ def selftest():
     assert raid_boss(dl, days[0]) == raid_boss(dl, days[0]) and len({raid_boss(dl, d) for d in days}) > 1
     assert raid_key(datetime(2026, 11, 12, 9)) == '2026-11-12' and raid_state(dl, days[0])['week'] == days[0]
     assert raid_state(dl, days[1])['week'] == days[1] and not dl['raid']['won']
-    # 모습 레이드: 기본 종을 잡았고 세대가 열린 모습만 · 상대는 그 모습(HP ×48, 거다이맥스는 능력치 ×GMAX_BOOST) ·
+    # 모습 레이드: 기본 종을 잡았고 세대가 열린 모습만 · 상대는 그 모습(HP ×RAID_HP, 거다이맥스는 능력치 ×GMAX_BOOST) ·
     # 이기면 20~30 · 지면 1~10 · 탐색 2회 · [교환] 100점(모자라면 BP) · 타워 10연승마다 BP 5
     real_sp = dict(SPECIALS)
     SPECIALS.clear()
@@ -6614,8 +6616,11 @@ def selftest():
         fr['caught'] += [6, 7]
         assert raid_forms(fr, 'M') == [10034] and raid_forms(fr, 'X') == [] and raid_lock(fr, 'X') == L('8세대가 열리면', 'opens with Gen 8')
         assert gym_right(fr, 0, 'M') == [(10034, 'M')]
-        assert gym_opp(None, 10034, 'M', fr) == [(10034, raid_level(6), (15,) * 6, 48, 1)]
-        assert gym_opp(None, 10196, 'X', fr)[0][4] == GMAX_BOOST and RAID_HP == 48  # 모든 레이드 ×48(2026-11-12 사용자)
+        assert gym_opp(None, 10034, 'M', fr) == [(10034, raid_level(6), (15,) * 6, RAID_HP, 1)]
+        assert gym_opp(None, 10196, 'X', fr)[0][4] == GMAX_BOOST and RAID_HP == 24  # 모든 레이드 같은 배수(2026-12-22 사용자)
+        cap_, LEVEL_CAP[0] = LEVEL_CAP[0], 64  # 9세대까지 연 저장: 최고 103 → 보스는 90 까지, 낮은 세대는 그대로
+        assert (raid_level(9), raid_level(1)) == (90, 70)
+        LEVEL_CAP[0] = cap_
         fr['box'], fr['team'] = [{'id': 7, 'xp': 0, 'bxp': 3000, 'iv': [15] * 6}], [0]
         gf = {'stats': {10034: [1] * 6, 7: [200] * 6}, 'types': {10034: [16], 7: [11]}, 'eff': {}, 'tnames': {}}
         used0 = fr['used']
